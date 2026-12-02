@@ -95,6 +95,13 @@ func (s *E2ETestSuite) SetupSuite() {
 			EntitledAmount: 30_000_000,
 			ScriptPubKey:   &types.ScriptPubKeyResult{Address: btcAddr},
 		},
+		{
+			Txid:           "aaaa000000000000000000000000000000000000000000000000000000000004",
+			Vout:           0,
+			Amount:         40_000_000,
+			EntitledAmount: 40_000_000,
+			ScriptPubKey:   &types.ScriptPubKeyResult{Address: btcAddr},
+		},
 	}
 
 	genesisUTXOs := append([]*types.UTXO(nil), s.seedUTXOs...)

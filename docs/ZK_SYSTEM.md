@@ -552,7 +552,7 @@ All three are computationally infeasible.
 | Double-spend        | EntitledAmount zeroing        | `handle_msg_claim_with_proof.go:157` |
 | DoS via large proof | Exact proof layout check      | `proof_layout.go`                    |
 | DoS via many UTXOs  | Max 50 UTXOs per batch        | protobuf validation                  |
-| Free-claim spam     | Proof verified in CheckTx; a failed claim leaves no ante writes | `claim_verification.go` |
+| Free-claim spam     | Proof verified and claim dry-run in CheckTx; a failed claim leaves no ante writes | `claim_verification.go` |
 | Claim-filled blocks | `MaxClaimsPerBlock` (200), checked in Prepare/ProcessProposal | `keeper/abci/abci.go` |
 | Unbounded block gas | `block.max_gas` 100,000,000; free claims run with a gas limit computed from their UTXOs | `app/consensus_params.go`, `types/claim_tx.go` |
 
@@ -562,6 +562,7 @@ A free claim transaction (only `MsgClaimWithProof`, no fee) is checked by `Claim
 
 - **CheckTx, simulation and FinalizeBlock:** claims are enabled, one referenced UTXO exists, is unclaimed, has an address and has `MinUtxoConfirmationBlocks` confirmations, and the PLONK proof verifies (about 3 ms). A claim that fails never enters the mempool, and none of its ante writes, such as the sequence increment, are kept. The signer (the broadcaster) must already have an account; the claimed coins go to the claimer or receiver, whose account the bank send creates. FinalizeBlock verifies again because a proposer can include transactions that never passed an honest mempool; the message handler then skips its own verification.
 - **ReCheckTx:** the state checks only, so a claim whose UTXOs an earlier block claimed leaves the mempool. A proof's validity cannot change, and re-verifying a full mempool after every block would take seconds. It cannot change because every input of the verification is either in the transaction (the Bitcoin address in `bitcoin_address`, the destination, the referrer and `pub_key_hash_sha256`) or fixed for the chain (the chain ID and the verifying key). The address is not derived from the listed UTXOs, so a block that claims, spends or adds a UTXO cannot move a claim to another holder's address.
+- **CheckTx and ReCheckTx, dry run:** after those checks the claim is executed on a copy of the state, which is then dropped. A claim can pass every check and still fail in the message handler, for example when its destination is a module account the bank refuses to send to. In a block such a claim would pay nothing, leave its UTXOs unclaimed and be valid again for the next block, so it never enters the mempool. The dry run is the handler's own code (`executeClaim`) with a gas meter of its own, so it does not use up the claim's gas limit; its work is bounded by the 50-UTXO batch cap. Block execution does not repeat it, because the handler runs next.
 
 A claim nested in authz `MsgExec` is not a free claim transaction: the message handler verifies it and charges `ClaimProofVerifyGas` (60,000) for it.
 

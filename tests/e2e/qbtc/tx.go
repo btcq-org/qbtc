@@ -210,6 +210,35 @@ func (s *E2ETestSuite) TestFirstTimeClaim() {
 	})
 }
 
+// TestClaimToBlockedDestination sends a free claim, with a valid proof, whose
+// destination is a module account the bank refuses to send to. In a block it
+// would pass the ante handler, fail in the message handler at no cost and
+// leave its UTXO claimable for the next attempt, so CheckTx must turn it away.
+// The same UTXO can then be claimed to an ordinary destination at once: the
+// rejected claim left no record of the address in the mempool.
+func (s *E2ETestSuite) TestClaimToBlockedDestination() {
+	val := s.network.Validators[0]
+	broadcaster := val.Address.String()
+	seed := s.seedUTXOs[3]
+	utxos := []types.UTXORef{{Txid: seed.Txid, Vout: seed.Vout}}
+
+	s.Require().NoError(s.network.WaitForNextBlock())
+	blocked := authtypes.NewModuleAddress(authtypes.FeeCollectorName).String()
+	msg := s.buildClaimMsg(blocked, utxos)
+	msg.Broadcaster = broadcaster
+	resp := s.submitClaim(broadcaster, msg)
+	s.Require().NotZero(resp.Code, "a claim to a blocked destination must not enter the mempool")
+	s.Require().Contains(resp.RawLog, "the claim would fail in its block")
+	s.Require().Contains(resp.RawLog, "is not allowed to receive funds")
+
+	claimer := sdk.AccAddress([]byte("after-blocked-destination")).String()
+	msg = s.buildClaimMsg(claimer, utxos)
+	msg.Broadcaster = broadcaster
+	resp = s.submitClaim(broadcaster, msg)
+	s.Require().Zero(resp.Code, "the UTXO must still be claimable: %s", resp.RawLog)
+	s.Require().Equal(sdkmath.NewIntFromUint64(seed.EntitledAmount).String(), s.queryBalance(claimer, s.cfg.BondDenom).String())
+}
+
 // TestFreeClaimGasByUTXOCount runs a real free claim of every size from 1 to
 // MaxBatchClaimUTXOs UTXOs with the CLI's default gas. A free claim runs with
 // the gas limit computed from its UTXO count, whatever it declares, and none
