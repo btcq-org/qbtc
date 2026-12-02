@@ -2,6 +2,8 @@ package keeper_test
 
 import (
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"testing"
 
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
@@ -79,6 +81,12 @@ func TestClaimProofDecorator(t *testing.T) {
 		return ctx.WithIsReCheckTx(true)
 	}
 	server := keeper.NewMsgServerImpl(f.keeper)
+	// expectDryRuns expects the bank calls of n one-UTXO claims that CheckTx
+	// or ReCheckTx executes on a copy of the state.
+	expectDryRuns := func(n int) {
+		f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil).Times(n)
+		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, gomock.Any(), gomock.Any()).Return(nil).Times(n)
+	}
 
 	t.Run("non-claim tx passes through", func(t *testing.T) {
 		ctx, _ := f.ctx.CacheContext()
@@ -124,6 +132,7 @@ func TestClaimProofDecorator(t *testing.T) {
 	})
 
 	t.Run("ReCheckTx skips the proof", func(t *testing.T) {
+		expectDryRuns(1)
 		_, called, err := ante(recheckCtx(), &bogus)
 		require.NoError(t, err)
 		require.True(t, called)
@@ -143,6 +152,7 @@ func TestClaimProofDecorator(t *testing.T) {
 	t.Run("a claim that lists another holder's UTXO stays at its own address", func(t *testing.T) {
 		listsOther := *valid
 		listsOther.Utxos = []types.UTXORef{{Txid: txid, Vout: 0}, otherRef}
+		expectDryRuns(1)
 		_, _, err := ante(checkCtx(), &listsOther)
 		require.NoError(t, err)
 
@@ -178,6 +188,7 @@ func TestClaimProofDecorator(t *testing.T) {
 	})
 
 	t.Run("the mempool takes one claim per address", func(t *testing.T) {
+		expectDryRuns(1)
 		ctx := checkCtx()
 		_, _, err := ante(ctx, valid)
 		require.NoError(t, err)
@@ -195,6 +206,7 @@ func TestClaimProofDecorator(t *testing.T) {
 	})
 
 	t.Run("a claim CheckTx rejects is not recorded", func(t *testing.T) {
+		expectDryRuns(1)
 		ctx := checkCtx()
 		_, _, err := ante(ctx, &bogus)
 		require.ErrorContains(t, err, "proof verification failed")
@@ -203,6 +215,7 @@ func TestClaimProofDecorator(t *testing.T) {
 	})
 
 	t.Run("ReCheckTx keeps the first claim of an address", func(t *testing.T) {
+		expectDryRuns(1)
 		ctx := recheckCtx()
 		_, _, err := ante(ctx, valid)
 		require.NoError(t, err)
@@ -211,6 +224,8 @@ func TestClaimProofDecorator(t *testing.T) {
 	})
 
 	t.Run("block execution and simulation ignore the record", func(t *testing.T) {
+		// only the two CheckTx runs execute the claim
+		expectDryRuns(2)
 		ctx := checkCtx()
 		_, _, err := ante(ctx, valid)
 		require.NoError(t, err)
@@ -223,6 +238,88 @@ func TestClaimProofDecorator(t *testing.T) {
 		require.NoError(t, simulate(ctx, valid))
 		_, _, err = ante(ctx, valid)
 		require.NoError(t, err)
+	})
+
+	t.Run("the mempool refuses a claim that would fail in its block", func(t *testing.T) {
+		// The bank refuses the destination, as it does for a blocked module
+		// account. The proof and every state check pass.
+		refuse := func() {
+			f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil)
+			f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, gomock.Any(), gomock.Any()).
+				Return(errors.New("destination is not allowed to receive funds"))
+		}
+		for name, mempoolCtx := range map[string]func() sdk.Context{"CheckTx": checkCtx, "ReCheckTx": recheckCtx} {
+			refuse()
+			ctx := mempoolCtx()
+			_, called, err := ante(ctx, valid)
+			require.ErrorContains(t, err, "the claim would fail in its block", name)
+			require.ErrorContains(t, err, "is not allowed to receive funds", name)
+			require.False(t, called, name)
+			pending, err := f.keeper.PendingClaimAddresses.Has(ctx, f.btcAddress)
+			require.NoError(t, err)
+			require.False(t, pending, name)
+		}
+
+		// Block execution and simulation do not run it: the message handler
+		// follows, and fails the same way.
+		ctx, _ := f.ctx.CacheContext()
+		anteCtx, called, err := ante(ctx, valid)
+		require.NoError(t, err)
+		require.True(t, called)
+		require.NoError(t, simulate(checkCtx(), valid))
+		refuse()
+		_, err = server.ClaimWithProof(anteCtx, valid)
+		require.ErrorContains(t, err, "is not allowed to receive funds")
+	})
+
+	t.Run("the dry run changes no state and is not charged to the transaction", func(t *testing.T) {
+		// A claim of many UTXOs, so that executing it costs far more gas than
+		// the rest of the ante handler.
+		const batch = 20
+		state, _ := f.ctx.CacheContext()
+		many := *valid
+		for i := range batch {
+			more := utxo
+			more.Txid = fmt.Sprintf("dddd%060x", i)
+			require.NoError(t, f.keeper.Utxoes.Set(state, more.GetKey(), more))
+			many.Utxos = append(many.Utxos, types.UTXORef{Txid: more.Txid, Vout: more.Vout})
+		}
+		claims := len(many.Utxos)
+		// executed twice: by CheckTx's dry run and by the handler
+		f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil).Times(2 * claims)
+		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, gomock.Any(), gomock.Any()).Return(nil).Times(2 * claims)
+
+		anteGas := func(ctx sdk.Context) (sdk.Context, uint64) {
+			t.Helper()
+			ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+			nextCtx, called, err := ante(ctx, &many)
+			require.NoError(t, err)
+			require.True(t, called)
+			return nextCtx, ctx.GasMeter().GasConsumed()
+		}
+		blockState, _ := state.CacheContext()
+		blockCtx, blockGas := anteGas(blockState)
+		mempoolState, _ := state.CacheContext()
+		mempoolCtx, mempoolGas := anteGas(mempoolState.WithIsCheckTx(true))
+
+		// CheckTx left every UTXO unclaimed.
+		for _, ref := range many.Utxos {
+			got, err := f.keeper.Utxoes.Get(mempoolCtx, fmt.Sprintf("%s-%d", ref.Txid, ref.Vout))
+			require.NoError(t, err)
+			require.Equal(t, utxo.EntitledAmount, got.EntitledAmount)
+		}
+
+		handlerCtx := blockCtx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		resp, err := server.ClaimWithProof(handlerCtx, &many)
+		require.NoError(t, err)
+		require.Equal(t, uint32(claims), resp.UtxosClaimed)
+		executionGas := handlerCtx.GasMeter().GasConsumed()
+
+		// CheckTx costs the transaction what block execution's ante handler
+		// costs, plus the record of the pending address: nowhere near a
+		// second execution of the claim.
+		require.GreaterOrEqual(t, mempoolGas, blockGas)
+		require.Less(t, mempoolGas-blockGas, executionGas/4)
 	})
 
 	t.Run("ReCheckTx drops a claim whose UTXOs were claimed", func(t *testing.T) {

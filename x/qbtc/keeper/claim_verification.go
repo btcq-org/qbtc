@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 
+	errorsmod "cosmossdk.io/errors"
+	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerror "github.com/cosmos/cosmos-sdk/types/errors"
 
@@ -150,6 +152,21 @@ func verifyClaimProof(claim *resolvedClaim) error {
 	return nil
 }
 
+// dryRunClaim executes the claim on a copy of the state and drops the result.
+// It fails if the message handler would fail after the proof is verified, as
+// for a destination the bank refuses to send to. It runs executeClaim, the
+// handler's own code, so the two cannot disagree. The copy has its own gas
+// meter: the run is not charged to the transaction, whose limit is sized for
+// one execution, and its work is bounded by types.MaxBatchClaimUTXOs.
+func (k Keeper) dryRunClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.MsgClaimWithProof) error {
+	dryCtx, _ := ctx.CacheContext()
+	dryCtx = dryCtx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+	if _, err := k.executeClaim(dryCtx, claim, msg); err != nil {
+		return errorsmod.Wrap(err, "the claim would fail in its block")
+	}
+	return nil
+}
+
 // verifiedClaimKey is the context key under which the ante handler records the
 // claim whose proof it verified.
 type verifiedClaimKey struct{}
@@ -202,6 +219,13 @@ func (c *resolvedClaim) digest() [sha256.Size]byte {
 //     claimed leaves the mempool. The proof's validity cannot change: every
 //     input of the verification is in the transaction, the Bitcoin address
 //     included, or fixed for the chain (the chain ID and the verifying key).
+//
+// CheckTx and ReCheckTx also execute the claim on a copy of the state
+// (dryRunClaim). A claim can pass every check above and still fail in the
+// message handler, as one whose destination the bank refuses to send to. In a
+// block it would pay nothing, leave its UTXOs unclaimed and be valid again
+// for the next block, so it is kept out of the mempool. FinalizeBlock does
+// not repeat the dry run: the message handler runs right after it.
 //
 // The mempool holds one free claim per Bitcoin address, the address its proof
 // covers. Copies of one valid claim sent under different broadcaster keys
@@ -264,6 +288,9 @@ func (d ClaimProofDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate boo
 		ctx = withVerifiedClaim(ctx, claim)
 	}
 	if mempool {
+		if err := d.k.dryRunClaim(ctx, claim, msg); err != nil {
+			return ctx, err
+		}
 		if err := d.k.PendingClaimAddresses.Set(ctx, claim.btcAddress); err != nil {
 			return ctx, err
 		}
