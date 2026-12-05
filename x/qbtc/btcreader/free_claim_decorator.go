@@ -1,6 +1,8 @@
 package btcreader
 
 import (
+	"bytes"
+
 	errorsmod "cosmossdk.io/errors"
 	"github.com/btcq-org/qbtc/x/qbtc/types"
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
@@ -24,6 +26,13 @@ func NewFreeClaimDecorator() FreeClaimDecorator {
 // is signed by an existing broadcaster such as the proof service. Must be
 // placed after SetUpContextDecorator so the gas meter override takes effect for
 // all downstream decorators.
+//
+// A free claim must pay no fee, name no fee granter, and have its broadcaster
+// as fee payer, so it has one signer. The rest of the ante handler runs on the
+// claim's gas limit, and a fee deduction, a fee grant's read and rewrite, or a
+// second signer would each spend gas the message handler needs: the claim
+// could pass CheckTx and then run out of gas in its block, leaving its UTXOs
+// unclaimed at no cost to the sender.
 func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
 	if !types.IsClaimOnlyTx(tx) {
 		return next(ctx, tx, simulate)
@@ -42,6 +51,25 @@ func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	if n := len(ctx.TxBytes()); n > types.FreeClaimMaxTxBytes {
 		return ctx, errorsmod.Wrapf(sdkerrors.ErrTxTooLarge,
 			"free-claim tx is %d bytes, maximum is %d", n, types.FreeClaimMaxTxBytes)
+	}
+
+	feeTx, ok := tx.(sdk.FeeTx)
+	if !ok {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrTxDecode, "free-claim tx must be a FeeTx")
+	}
+	if fee := feeTx.GetFee(); !fee.IsZero() {
+		return ctx, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "free-claim tx must not pay a fee, got %s", fee)
+	}
+	if len(feeTx.FeeGranter()) != 0 {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "free-claim tx must not name a fee granter")
+	}
+	claim := tx.GetMsgs()[0].(*types.MsgClaimWithProof)
+	broadcaster, err := sdk.AccAddressFromBech32(claim.Broadcaster)
+	if err != nil {
+		return ctx, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid broadcaster address: %v", err)
+	}
+	if !bytes.Equal(feeTx.FeePayer(), broadcaster) {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "free-claim tx's fee payer must be its broadcaster")
 	}
 
 	ctx = ctx.
