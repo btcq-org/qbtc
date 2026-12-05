@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/btcsuite/btcd/blockchain"
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcjson"
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
@@ -26,8 +27,11 @@ import (
 	"github.com/btcq-org/qbtc/x/qbtc/types"
 )
 
+// testKey owns the outputs tests pay to, so tests can sign spends of them.
+var testKey, _ = btcec.PrivKeyFromBytes(bytes.Repeat([]byte{0x88}, 32))
+
 // testPkHash is the hash160 that test outputs pay to.
-var testPkHash = bytes.Repeat([]byte{0x88}, 20)
+var testPkHash = btcutil.Hash160(testKey.PubKey().SerializeCompressed())
 
 // testAddress returns the P2PKH address of testPkHash on the given network.
 func testAddress(t *testing.T, params *chaincfg.Params) string {
@@ -70,6 +74,24 @@ func spendTx(ins []wire.OutPoint, outs ...*wire.TxOut) *wire.MsgTx {
 	}
 	for _, out := range outs {
 		tx.AddTxOut(out)
+	}
+	return tx
+}
+
+// signInput signs input i of tx, which spends an output to testPkHash, with
+// hashType.
+func signInput(t *testing.T, tx *wire.MsgTx, i int, hashType txscript.SigHashType) {
+	t.Helper()
+	script, err := txscript.SignatureScript(tx, i, p2pkhOut(t, 0).PkScript, hashType, testKey, true)
+	require.NoError(t, err)
+	tx.TxIn[i].SignatureScript = script
+}
+
+// signTx signs every input of tx with SIGHASH_ALL, as a wallet does.
+func signTx(t *testing.T, tx *wire.MsgTx) *wire.MsgTx {
+	t.Helper()
+	for i := range tx.TxIn {
+		signInput(t, tx, i, txscript.SigHashAll)
 	}
 	return tx
 }
