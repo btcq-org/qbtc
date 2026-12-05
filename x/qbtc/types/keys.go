@@ -21,6 +21,10 @@ const (
 	ReferralModuleName = "referral"
 )
 
+// ModuleAccountNames are the module accounts of the qbtc module. InitGenesis
+// creates them, and the bank refuses to send to them from user accounts.
+var ModuleAccountNames = []string{ModuleName, ReserveModuleName, ReferralModuleName}
+
 var (
 	// UTXOKeys is the prefix for UTXO store
 	UTXOKeys = collections.NewPrefix("utxo")

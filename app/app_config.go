@@ -73,6 +73,12 @@ var (
 		stakingtypes.BondedPoolName,
 		stakingtypes.NotBondedPoolName,
 		stakingtypes.KeyRotationFeePoolName,
+		// The qbtc module moves funds into its accounts only from other module
+		// accounts (claims, governance claims, the referral pool), which the
+		// block list does not affect.
+		qbtcmoduletypes.ModuleName,
+		qbtcmoduletypes.ReserveModuleName,
+		qbtcmoduletypes.ReferralModuleName,
 
 		// We allow the following module accounts to receive funds:
 		// govtypes.ModuleName

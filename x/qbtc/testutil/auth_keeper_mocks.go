@@ -54,6 +54,19 @@ func (mr *MockAuthKeeperRecorder) GetAccount(ctx, addr interface{}) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAccount", reflect.TypeOf((*MockAuthKeeper)(nil).GetAccount), ctx, addr)
 }
 
+// GetModuleAccount implements types.AuthKeeper.
+func (m *MockAuthKeeper) GetModuleAccount(ctx context.Context, moduleName string) sdk.ModuleAccountI {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetModuleAccount", ctx, moduleName)
+	ret0, _ := ret[0].(sdk.ModuleAccountI)
+	return ret0
+}
+
+func (mr *MockAuthKeeperRecorder) GetModuleAccount(ctx, moduleName interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetModuleAccount", reflect.TypeOf((*MockAuthKeeper)(nil).GetModuleAccount), ctx, moduleName)
+}
+
 // GetModuleAddress implements types.AuthKeeper.
 func (m *MockAuthKeeper) GetModuleAddress(name string) sdk.AccAddress {
 	m.ctrl.T.Helper()

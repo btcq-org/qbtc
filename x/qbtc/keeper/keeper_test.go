@@ -86,6 +86,8 @@ func initFixture(t *testing.T) *fixture {
 
 	bankKeeper := qbtctestutil.NewMockBankKeeper(ctrl)
 	authKeeper := qbtctestutil.NewMockAuthKeeper(ctrl)
+	// InitGenesis creates the module accounts
+	authKeeper.EXPECT().GetModuleAccount(gomock.Any(), gomock.Any()).AnyTimes()
 	k := keeper.NewKeeper(
 		storeService,
 		runtime.NewTransientStoreService(transientKey),
