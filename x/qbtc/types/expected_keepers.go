@@ -15,6 +15,9 @@ type AuthKeeper interface {
 	AddressCodec() address.Codec
 	GetAccount(context.Context, sdk.AccAddress) sdk.AccountI // only used for simulation
 	GetModuleAddress(name string) sdk.AccAddress
+	// GetModuleAccount returns the module account of moduleName, creating it
+	// if it does not exist. It panics if an ordinary account holds the address.
+	GetModuleAccount(ctx context.Context, moduleName string) sdk.ModuleAccountI
 	// Methods imported from account should be defined here
 }
 
