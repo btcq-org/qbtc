@@ -13,12 +13,6 @@ import (
 	"github.com/btcq-org/qbtc/x/qbtc/zk"
 )
 
-// ClaimProofVerifyGas is the gas a claim pays for its PLONK verification when
-// the ante handler has not verified it, as for a claim nested in authz
-// MsgExec. A verification takes about 3 ms; secp256k1's 1,000 gas buys about
-// 50 µs.
-const ClaimProofVerifyGas uint64 = 60_000
-
 // resolvedClaim is what a MsgClaimWithProof is checked against: the Bitcoin
 // address it names and the destination the proof must name.
 type resolvedClaim struct {
@@ -221,8 +215,22 @@ func (c *resolvedClaim) digest() [sha256.Size]byte {
 // first, that node rejects the full claim until the copy is in a block, and
 // the owner has to send it again after that block for the remaining UTXOs.
 //
-// A claim nested in authz MsgExec does not reach this decorator; the message
-// handler verifies it and charges ClaimProofVerifyGas.
+// CheckTx and ReCheckTx turn away any transaction, a free claim or not, with
+// more claim messages than MaxClaimsPerBlock, counting those nested in authz
+// MsgExec. Such a transaction can never be in a block: PrepareProposal leaves
+// it out, so it never pays its fee, keeps its sequence, and stays in the
+// mempool. CometBFT selects the mempool's transactions by gas before the
+// application filters them, so one declaring the block's max_gas would leave
+// every proposal empty. ReCheckTx also evicts one past a cap that governance
+// lowered.
+//
+// A claim is accepted only as the single message of a free claim transaction.
+// The decorator rejects, in every mode, a transaction that carries a claim
+// together with other messages or nested in authz MsgExec, and the message
+// handler rejects a claim this decorator did not verify, such as one in a
+// governance proposal. So every claim a block counts against
+// MaxClaimsPerBlock passed CheckTx with a valid proof for a distinct Bitcoin
+// address, and no claim costs a proof verification it does not pay for.
 type ClaimProofDecorator struct {
 	k *Keeper
 }
@@ -232,21 +240,26 @@ func NewClaimProofDecorator(k *Keeper) ClaimProofDecorator {
 }
 
 func (d ClaimProofDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
-	if !types.IsClaimOnlyTx(tx) {
+	msgs := tx.GetMsgs()
+	claims := types.CountClaimMsgs(msgs)
+	if claims == 0 {
 		return next(ctx, tx, simulate)
 	}
-	// FreeClaimDecorator allows exactly one message in a free claim tx.
-	msgs := tx.GetMsgs()
-	if len(msgs) != 1 {
-		return ctx, sdkerror.ErrInvalidRequest.Wrap("free-claim tx must contain exactly one MsgClaimWithProof")
+	// IsCheckTx is true in CheckTx and ReCheckTx, never in FinalizeBlock.
+	if ctx.IsCheckTx() {
+		if maxClaims := d.k.GetConfig(ctx, constants.MaxClaimsPerBlock); int64(claims) > maxClaims {
+			return ctx, sdkerror.ErrInvalidRequest.Wrapf("transaction has %d claim messages, more than the %d a block takes", claims, maxClaims)
+		}
 	}
-	msg := msgs[0].(*types.MsgClaimWithProof)
+	msg, ok := msgs[0].(*types.MsgClaimWithProof)
+	if len(msgs) != 1 || !ok {
+		return ctx, sdkerror.ErrInvalidRequest.Wrap("a MsgClaimWithProof must be the only message of its transaction, not sent with other messages or nested in another message")
+	}
 
 	claim, err := d.k.resolveClaim(ctx, msg)
 	if err != nil {
 		return ctx, err
 	}
-	// IsCheckTx is true in CheckTx and ReCheckTx, never in FinalizeBlock.
 	mempool := ctx.IsCheckTx() && !simulate
 	if mempool {
 		pending, err := d.k.PendingClaimAddresses.Has(ctx, claim.btcAddress)
