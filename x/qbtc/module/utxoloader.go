@@ -126,8 +126,8 @@ func (ul UtxoLoader) checkChunkFiles(expected [][]byte) error {
 }
 
 // LoadNextUtxoChunk loads the next genesis UTXO chunk into state, if any is
-// left. Any failure, including a missing file, a truncated record or a hash
-// mismatch, is returned: the block then fails, so no write of a bad chunk is
+// left. Any failure, including a missing file, a truncated record, a txid not
+// in canonical form or a hash mismatch, is returned: the block then fails, so no write of a bad chunk is
 // committed and the node stops instead of diverging from the other nodes.
 func (ul UtxoLoader) LoadNextUtxoChunk(ctx sdk.Context, k *keeper.Keeper) error {
 	index, hash, done, err := k.NextUtxoChunk(ctx)
@@ -144,6 +144,11 @@ func (ul UtxoLoader) LoadNextUtxoChunk(ctx sdk.Context, k *keeper.Keeper) error 
 	ctx.Logger().Info("loading genesis UTXO chunk", "chunk", index, "file", path)
 	loaded := 0
 	err = types.ReadUtxoChunk(bufio.NewReader(f), hash, func(utxo types.UTXO) error {
+		// A UTXO is stored under its txid string, so a second spelling of a
+		// txid would be a second claimable UTXO.
+		if err := types.ValidateTxid(utxo.Txid); err != nil {
+			return fmt.Errorf("UTXO %s: %w", utxo.GetKey(), err)
+		}
 		if utxo.Txid == genesisCoinbaseTxid {
 			utxo.EntitledAmount = 0
 		}

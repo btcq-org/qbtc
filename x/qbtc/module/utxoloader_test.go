@@ -2,9 +2,11 @@ package module
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
@@ -196,6 +198,26 @@ func TestLoadNextUtxoChunk_Failures(t *testing.T) {
 		next, _, _, err := k.NextUtxoChunk(ctx)
 		require.NoError(t, err)
 		require.Equal(t, uint64(0), next, "a failed chunk is not marked loaded")
+	})
+	t.Run("txid not in canonical form", func(t *testing.T) {
+		txid := fmt.Sprintf("%064x", 7)
+		for _, bad := range []string{strings.ToUpper(strings.Repeat("ab", 32)), txid[:62]} {
+			ctx, k := newLoaderTestKeeper(t)
+			ul := NewUtxoLoader(t.TempDir())
+			var buf bytes.Buffer
+			w := protoio.NewDelimitedWriter(&buf)
+			require.NoError(t, w.WriteMsg(&types.UTXO{Txid: txid, Amount: 1, EntitledAmount: 1}))
+			require.NoError(t, w.WriteMsg(&types.UTXO{Txid: bad, Amount: 1, EntitledAmount: 1}))
+			// the split refuses such a file, so hash the chunk directly, as a
+			// genesis built by other tooling could
+			hash := sha256.Sum256(buf.Bytes())
+			writeFile(t, ul.chunkFile(0), buf.Bytes())
+			setChunkHashes(t, ctx, k, [][]byte{hash[:]})
+			require.ErrorContains(t, ul.LoadNextUtxoChunk(ctx, k), "txid must be")
+			next, _, _, err := k.NextUtxoChunk(ctx)
+			require.NoError(t, err)
+			require.Equal(t, uint64(0), next, "a failed chunk is not marked loaded")
+		}
 	})
 	t.Run("truncated chunk file", func(t *testing.T) {
 		ctx, k := newLoaderTestKeeper(t)

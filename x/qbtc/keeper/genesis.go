@@ -14,6 +14,11 @@ import (
 func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 
+	// InitChain does not run the module's ValidateGenesis, and a second
+	// spelling of a txid would be a second claimable UTXO.
+	if err := genState.ValidateUtxos(); err != nil {
+		return err
+	}
 	for _, utxo := range genState.Utxos {
 		err := k.Utxoes.Set(ctx, utxo.GetKey(), *utxo)
 		if err != nil {

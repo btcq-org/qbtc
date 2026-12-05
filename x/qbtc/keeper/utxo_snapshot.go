@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"cosmossdk.io/collections"
+	sdkerror "github.com/cosmos/cosmos-sdk/types/errors"
 )
 
 // NextUtxoChunk returns the index and hash of the next genesis UTXO chunk to
@@ -32,9 +33,22 @@ func (k Keeper) MarkUtxoChunkLoaded(ctx context.Context, index uint64) error {
 }
 
 // UtxoSnapshotLoaded reports whether every genesis UTXO chunk is in state.
-// Bitcoin blocks apply only after that: a block applied earlier could spend a
-// UTXO that a later chunk then writes back.
+// Bitcoin blocks and claims apply only after that: a later chunk could write
+// back a UTXO that a block spent or a claim consumed earlier.
 func (k Keeper) UtxoSnapshotLoaded(ctx context.Context) (bool, error) {
 	_, _, done, err := k.NextUtxoChunk(ctx)
 	return done, err
+}
+
+// requireUtxoSnapshotLoaded refuses a claim while genesis UTXO chunks are
+// still loading.
+func (k Keeper) requireUtxoSnapshotLoaded(ctx context.Context) error {
+	loaded, err := k.UtxoSnapshotLoaded(ctx)
+	if err != nil {
+		return sdkerror.ErrUnknownRequest.Wrapf("failed to read genesis UTXO snapshot progress: %v", err)
+	}
+	if !loaded {
+		return sdkerror.ErrInvalidRequest.Wrap("claims are accepted once the genesis UTXO snapshot is loaded")
+	}
+	return nil
 }

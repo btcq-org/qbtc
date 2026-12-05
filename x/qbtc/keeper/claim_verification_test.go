@@ -243,6 +243,17 @@ func TestClaimProofDecorator(t *testing.T) {
 		require.False(t, called)
 	})
 
+	// A chunk still to load could write back a UTXO claimed before it.
+	t.Run("genesis UTXO snapshot still loading", func(t *testing.T) {
+		ctx, _ := f.ctx.CacheContext()
+		require.NoError(t, f.keeper.UtxoChunkHashes.Set(ctx, 0, make([]byte, 32)))
+		_, called, err := ante(ctx, valid)
+		require.ErrorContains(t, err, "once the genesis UTXO snapshot is loaded")
+		require.False(t, called)
+		_, err = server.ClaimWithProof(ctx, valid)
+		require.ErrorContains(t, err, "once the genesis UTXO snapshot is loaded")
+	})
+
 	t.Run("more than one claim in a free claim tx", func(t *testing.T) {
 		_, called, err := ante(f.ctx, valid, valid)
 		require.ErrorContains(t, err, "exactly one MsgClaimWithProof")

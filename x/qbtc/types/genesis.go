@@ -42,6 +42,9 @@ func (gs GenesisState) Validate() error {
 	if err := gs.ValidateStringParams(); err != nil {
 		return err
 	}
+	if err := gs.ValidateUtxos(); err != nil {
+		return err
+	}
 	for i, hash := range gs.UtxoChunkHashes {
 		if len(hash) != sha256.Size {
 			return fmt.Errorf("utxo_chunk_hashes[%d] is %d bytes, want %d", i, len(hash), sha256.Size)
@@ -56,6 +59,27 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 
+	return nil
+}
+
+// ValidateUtxos checks that every inline genesis UTXO has a canonical txid
+// and that no two share a key. InitGenesis runs it too, because InitChain
+// does not run ValidateGenesis.
+func (gs GenesisState) ValidateUtxos() error {
+	seen := make(map[string]bool, len(gs.Utxos))
+	for i, utxo := range gs.Utxos {
+		if utxo == nil {
+			return fmt.Errorf("utxos[%d] is empty", i)
+		}
+		if err := ValidateTxid(utxo.Txid); err != nil {
+			return fmt.Errorf("utxos[%d]: %w", i, err)
+		}
+		key := utxo.GetKey()
+		if seen[key] {
+			return fmt.Errorf("utxos[%d]: duplicate UTXO %s", i, key)
+		}
+		seen[key] = true
+	}
 	return nil
 }
 
