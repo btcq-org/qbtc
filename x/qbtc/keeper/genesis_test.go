@@ -3,11 +3,16 @@ package keeper_test
 import (
 	"bytes"
 	"testing"
+	"time"
 
 	"cosmossdk.io/collections"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
-
+	"github.com/btcsuite/btcd/wire"
+	"github.com/consensys/gnark/frontend"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
+
+	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/btcq-org/qbtc/x/qbtc/zk"
 )
 
 func TestGenesis(t *testing.T) {
@@ -53,8 +58,8 @@ func TestGenesis_ExportImportRoundTrip(t *testing.T) {
 	require.Equal(t, exported, again)
 }
 
-// InitGenesis refuses a fund address it cannot parse: InitChain does not run
-// ValidateGenesis, and the gov claim handler would fail on it.
+// InitGenesis refuses a fund address it cannot parse: the gov claim handler
+// would fail on it.
 func TestGenesis_InvalidStringParam(t *testing.T) {
 	f := initFixture(t)
 	err := f.keeper.InitGenesis(f.ctx, types.GenesisState{
@@ -112,14 +117,15 @@ func TestGenesis_UtxoChunkHashes(t *testing.T) {
 // The Bitcoin anchor is loaded from genesis, and an export carries the current
 // tip forward as the anchor, so an imported chain continues at the next block.
 func TestGenesis_BtcAnchor(t *testing.T) {
-	f := initFixture(t)
-	c := newRegtestChain(t, f, 800000)
+	// Genesis checks the anchor against Bitcoin mainnet's proof of work, so
+	// the imported anchor is a real mainnet header.
+	mainnet := mainnetHeader(t, mainnetHeader923827)
 	var anchor bytes.Buffer
-	require.NoError(t, c.tip.Serialize(&anchor))
+	require.NoError(t, mainnet.Serialize(&anchor))
 	genesisState := types.GenesisState{
-		BtcInitialHeight:         800001,
+		BtcInitialHeight:         923828,
 		BtcAnchorHeader:          anchor.Bytes(),
-		BtcAnchorPeriodStartTime: uint32(c.tip.Timestamp.Unix()),
+		BtcAnchorPeriodStartTime: uint32(mainnet.Timestamp.Unix()),
 	}
 
 	imported := initFixture(t)
@@ -131,6 +137,8 @@ func TestGenesis_BtcAnchor(t *testing.T) {
 	require.Equal(t, genesisState.BtcAnchorPeriodStartTime, exported.BtcAnchorPeriodStartTime)
 
 	// after one more block, the export anchors at that block
+	f := initFixture(t)
+	c := newRegtestChain(t, f, 800000)
 	block := c.nextBlock(c.coinbase())
 	c.mustSubmit(block)
 	exported, err = f.keeper.ExportGenesis(f.ctx)
@@ -139,4 +147,68 @@ func TestGenesis_BtcAnchor(t *testing.T) {
 	require.NoError(t, block.Header.Serialize(&tip))
 	require.Equal(t, uint64(800002), exported.BtcInitialHeight)
 	require.Equal(t, tip.Bytes(), exported.BtcAnchorHeader)
+}
+
+// sixtyFourInputsCircuit has the claim circuit's 64 public inputs and checks
+// nothing, so its key can be set up quickly from the unsafe test SRS.
+type sixtyFourInputsCircuit struct {
+	In [zk.ClaimCircuitNbPublicInputs]frontend.Variable `gnark:",public"`
+}
+
+func (c *sixtyFourInputsCircuit) Define(api frontend.API) error {
+	api.AssertIsEqual(c.In[0], c.In[0])
+	return nil
+}
+
+// InitChain runs InitGenesis without the module's ValidateGenesis, so
+// InitGenesis must refuse every genesis that Validate refuses, before it
+// writes anything.
+func TestGenesis_InitGenesisRefusesWhatValidateRefuses(t *testing.T) {
+	f := initFixture(t)
+	addr, err := f.GetRandomQbtcAddress()
+	require.NoError(t, err)
+
+	// an 80-byte header that does not meet its proof-of-work target
+	var header bytes.Buffer
+	require.NoError(t, (&wire.BlockHeader{Version: 4, Timestamp: time.Unix(1_700_000_000, 0), Bits: 0x1d00ffff}).Serialize(&header))
+
+	// a verifying key with the claim circuit's public inputs, from the unsafe test SRS
+	setup, err := zk.SetupCircuitWithOptions(&sixtyFourInputsCircuit{}, zk.TestSetupOptions())
+	require.NoError(t, err)
+	testKey, err := zk.SerializeVerifyingKey(setup.VerifyingKey)
+	require.NoError(t, err)
+
+	utxo := &types.UTXO{Txid: "11", Vout: 1, Amount: 5, EntitledAmount: 5, ScriptPubKey: &types.ScriptPubKeyResult{Address: "a"}}
+	cases := map[string]types.GenesisState{
+		"anchor of 3 bytes":                {BtcInitialHeight: 2, BtcAnchorHeader: []byte{1, 2, 3}, BtcAnchorPeriodStartTime: 1},
+		"anchor without proof of work":     {BtcInitialHeight: 2, BtcAnchorHeader: header.Bytes(), BtcAnchorPeriodStartTime: 1},
+		"anchor without an initial height": {BtcAnchorHeader: header.Bytes(), BtcAnchorPeriodStartTime: 1},
+		"initial height without an anchor": {BtcInitialHeight: 2},
+		"UTXO chunk hash of 5 bytes":       {UtxoChunkHashes: [][]byte{{1, 2, 3, 4, 5}}},
+		"referral stats twice for one address": {ReferralStats: []types.ReferralStats{
+			{Address: addr, ReferredClaims: 1}, {Address: addr, ReferredClaims: 2},
+		}},
+		"verifying key from the unsafe test SRS": {ZkVerifyingKey: testKey},
+	}
+	for name, gs := range cases {
+		t.Run(name, func(t *testing.T) {
+			gs.Utxos = []*types.UTXO{utxo}
+			validateErr := gs.Validate()
+			require.Error(t, validateErr)
+
+			ctx, _ := sdk.UnwrapSDKContext(f.ctx).CacheContext()
+			err := f.keeper.InitGenesis(ctx, gs)
+			require.ErrorContains(t, err, validateErr.Error())
+
+			// nothing was written
+			_, err = f.keeper.Utxoes.Get(ctx, utxo.GetKey())
+			require.ErrorIs(t, err, collections.ErrNotFound)
+			_, err = f.keeper.BtcTipHeader.Get(ctx)
+			require.ErrorIs(t, err, collections.ErrNotFound)
+			_, err = f.keeper.LastProcessedBlock.Get(ctx)
+			require.ErrorIs(t, err, collections.ErrNotFound)
+			_, err = f.keeper.ZkVerifyingKey.Get(ctx)
+			require.ErrorIs(t, err, collections.ErrNotFound)
+		})
+	}
 }
