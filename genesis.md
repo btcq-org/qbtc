@@ -63,8 +63,9 @@ jq --arg dev "<dev fund address>" --arg mkt "<marketing fund address>" \
 # the SHA-256 of each of its chunks into $GENESIS. Every node splits its
 # genesis.bin the same way at InitChain, refuses one that does not match, and
 # checks each chunk again before loading it (one chunk per block). Bitcoin
-# blocks apply only after the last chunk. A genesis.bin without these hashes is
-# refused.
+# blocks and claims apply only after the last chunk. A genesis.bin without
+# these hashes is refused, and so is one with a txid that is not 64 lowercase
+# hex characters, as Bitcoin Core writes it.
 ./qbtcd genesis set-utxo-chunk-hashes --home "$NODE_HOME"
 
 ./qbtcd genesis validate-genesis --home "$NODE_HOME"

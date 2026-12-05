@@ -3,6 +3,7 @@ package types_test
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/btcq-org/qbtc/common"
@@ -70,6 +71,25 @@ func TestGenesisState_Validate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestGenesisState_ValidateUtxos(t *testing.T) {
+	txid := strings.Repeat("ab", 32)
+	utxo := func(txid string, vout uint32) *types.UTXO {
+		return &types.UTXO{Txid: txid, Vout: vout, Amount: 1, EntitledAmount: 1}
+	}
+	valid := types.GenesisState{Utxos: []*types.UTXO{utxo(txid, 0), utxo(txid, 1)}}
+	require.NoError(t, valid.Validate())
+
+	for name, gs := range map[string]types.GenesisState{
+		"uppercase txid":            {Utxos: []*types.UTXO{utxo(strings.ToUpper(txid), 0)}},
+		"short txid":                {Utxos: []*types.UTXO{utxo("ab", 0)}},
+		"two spellings of one txid": {Utxos: []*types.UTXO{utxo(txid, 0), utxo(strings.ToUpper(txid), 0)}},
+		"the same outpoint twice":   {Utxos: []*types.UTXO{utxo(txid, 0), utxo(txid, 0)}},
+		"empty entry":               {Utxos: []*types.UTXO{nil}},
+	} {
+		require.Error(t, gs.Validate(), name)
 	}
 }
 

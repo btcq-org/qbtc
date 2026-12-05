@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	cmttypes "github.com/cometbft/cometbft/types"
@@ -25,7 +26,7 @@ func TestSetUtxoChunkHashesCmd(t *testing.T) {
 
 	var utxoFile bytes.Buffer
 	w := protoio.NewDelimitedWriter(&utxoFile)
-	for _, txid := range []string{"aa", "bb", "cc"} {
+	for _, txid := range []string{strings.Repeat("aa", 32), strings.Repeat("bb", 32), strings.Repeat("cc", 32)} {
 		require.NoError(t, w.WriteMsg(&types.UTXO{Txid: txid, Amount: 10, EntitledAmount: 10}))
 	}
 	binPath := filepath.Join(home, "config", "genesis.bin")

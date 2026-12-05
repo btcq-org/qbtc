@@ -39,6 +39,9 @@ func (k Keeper) resolveClaim(ctx sdk.Context, msg *types.MsgClaimWithProof) (*re
 	if k.GetConfig(ctx, constants.ClaimWithProofDisabled) > 0 {
 		return nil, sdkerror.ErrInvalidRequest.Wrap("ClaimWithProof feature is disabled")
 	}
+	if err := k.requireUtxoSnapshotLoaded(ctx); err != nil {
+		return nil, err
+	}
 	// BeginBlock loads the verifier, but CheckTx can run before the first
 	// block after a restart.
 	if err := k.EnsureZKVerifierInitialized(ctx); err != nil {

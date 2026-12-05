@@ -17,6 +17,9 @@ func (s *msgServer) GovClaimUTXO(ctx context.Context, msg *types.MsgGovClaimUTXO
 	if msg.Authority != s.k.GetAuthority() {
 		return nil, sdkerror.ErrUnauthorized.Wrap("unauthorized")
 	}
+	if err := s.k.requireUtxoSnapshotLoaded(ctx); err != nil {
+		return nil, err
+	}
 
 	// Resolve optional fund addresses from governance string params.
 	var devAddr, mktAddr sdk.AccAddress

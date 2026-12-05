@@ -68,7 +68,7 @@ type ChunkWriterFunc func(index uint64) (w io.Writer, finish func() error, err e
 // chunk to the writer open returns. It returns the SHA-256 of each chunk's
 // bytes, which is what genesis utxo_chunk_hashes holds. The encoding is
 // deterministic, so the same genesis.bin always gives the same chunks. A
-// truncated record is an error, not the end of the file.
+// truncated record, or a record whose txid is not canonical, is an error.
 func SplitUtxoChunks(r io.Reader, open ChunkWriterFunc) ([][]byte, error) {
 	return splitUtxoChunks(r, UtxosPerChunk, open)
 }
@@ -90,6 +90,9 @@ func splitUtxoChunks(r io.Reader, utxosPerChunk int, open ChunkWriterFunc) ([][]
 		buffered := bufio.NewWriter(io.MultiWriter(w, hash))
 		writer := protoio.NewDelimitedWriter(buffered)
 		for n := 0; n < utxosPerChunk && readErr == nil; n++ {
+			if err := ValidateTxid(utxo.Txid); err != nil {
+				return nil, fmt.Errorf("genesis UTXO %s: %w", utxo.GetKey(), err)
+			}
 			if err := writer.WriteMsg(&utxo); err != nil {
 				return nil, fmt.Errorf("write UTXO chunk %d: %w", index, err)
 			}

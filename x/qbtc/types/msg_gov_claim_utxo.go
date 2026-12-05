@@ -13,9 +13,12 @@ func (m *MsgGovClaimUTXO) ValidateBasic() error {
 	if len(m.Utxos) == 0 {
 		return se.ErrInvalidRequest.Wrap("must provide at least one UTXO to claim")
 	}
-	for _, utxo := range m.Utxos {
+	for i, utxo := range m.Utxos {
 		if utxo.Txid == "" {
 			return se.ErrInvalidRequest.Wrap("txid is required")
+		}
+		if err := ValidateTxid(utxo.Txid); err != nil {
+			return se.ErrInvalidRequest.Wrapf("utxos[%d]: %v", i, err)
 		}
 	}
 	return nil

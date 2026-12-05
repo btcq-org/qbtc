@@ -11,7 +11,7 @@ How qbtc learns about Bitcoin blocks, what the chain checks, and what it trusts 
 
 Vote extensions are active for a block when `vote_extensions_enable_height` (consensus parameter `abci`) is not 0 and the block's height is greater than it, because a proposal uses the previous height's extensions. Before that, no `MsgBtcBlock` is accepted.
 
-A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbtc genesis, see `genesis.md`) loads one chunk of the snapshot per block. Until every chunk is loaded, the proposer injects no `MsgBtcBlock`, `ProcessProposal` rejects a proposal that carries one, and the handler refuses it: a Bitcoin block applied earlier could spend a UTXO that a later chunk then writes back. The proposer and `ProcessProposal` read the state before the block, so ingestion starts one block after the last chunk loads.
+A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbtc genesis, see `genesis.md`) loads one chunk of the snapshot per block. Until every chunk is loaded, the proposer injects no `MsgBtcBlock`, `ProcessProposal` rejects a proposal that carries one, and the handler refuses it: a Bitcoin block applied earlier could spend a UTXO that a later chunk then writes back. The proposer and `ProcessProposal` read the state before the block, so ingestion starts one block after the last chunk loads. Proof claims and `MsgGovClaimUTXO` wait for the snapshot in the same way, since a later chunk could likewise write back a UTXO claimed before it.
 
 ## What the chain checks
 

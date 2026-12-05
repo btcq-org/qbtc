@@ -319,7 +319,22 @@ func TestMsgClaimWithProof_ValidateBasic(t *testing.T) {
 				Proof:            makeValidProof(),
 			},
 			expectErr: true,
-			errMsg:    "txid is not valid hex",
+			errMsg:    "txid must be lowercase hex",
+		},
+		{
+			name: "invalid txid - uppercase hex",
+			msg: &MsgClaimWithProof{
+				BitcoinAddress: validBitcoinAddress,
+				Claimer:        validBech32Address,
+				Broadcaster:    validBech32Address,
+				Utxos: []UTXORef{
+					{Txid: strings.ToUpper(validBitcoinTxID), Vout: 0},
+				},
+				PubKeyHashSha256: makeValidPubKeyHashSHA256(),
+				Proof:            makeValidProof(),
+			},
+			expectErr: true,
+			errMsg:    "txid must be lowercase hex",
 		},
 		{
 			name: "duplicate UTXO references",

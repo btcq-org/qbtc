@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	protoio "github.com/cosmos/gogoproto/io"
@@ -82,6 +83,22 @@ func TestSplitUtxoChunks_TruncatedFile(t *testing.T) {
 	file := genesisUtxoFile(t, 4)
 	_, _, err := splitInMemory(t, file[:len(file)-5], 2)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+}
+
+// A txid in another spelling than Bitcoin Core's would be a second,
+// separately claimable UTXO, so the split refuses it.
+func TestSplitUtxoChunks_NonCanonicalTxid(t *testing.T) {
+	txid := fmt.Sprintf("%064x", 0xabc)
+	for _, bad := range []string{strings.ToUpper(txid), txid[:63]} {
+		var buf bytes.Buffer
+		w := protoio.NewDelimitedWriter(&buf)
+		require.NoError(t, w.WriteMsg(&UTXO{Txid: txid, Amount: 1, EntitledAmount: 1}))
+		require.NoError(t, w.WriteMsg(&UTXO{Txid: bad, Amount: 1, EntitledAmount: 1}))
+		_, _, err := splitInMemory(t, buf.Bytes(), 2)
+		require.ErrorContains(t, err, "txid must be")
+		_, err = UtxoChunkHashes(bytes.NewReader(buf.Bytes()))
+		require.ErrorContains(t, err, "txid must be")
+	}
 }
 
 // A file that ends right after a record's length prefix is truncated, not
