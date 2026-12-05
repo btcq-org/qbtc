@@ -51,9 +51,9 @@ func TestClaimProofDecorator_ClaimCap(t *testing.T) {
 		_, err := ante(ctx, execOfClaims(67, 67, 67)...)
 		require.ErrorContains(t, err, "transaction has 201 claim messages, more than the 200 a block takes", name)
 
-		called, err := ante(ctx, execOfClaims(67, 67, 66)...)
-		require.NoError(t, err, name)
-		require.True(t, called, name)
+		// within the cap, nested claims are still not admitted
+		_, err = ante(ctx, execOfClaims(67, 67, 66)...)
+		require.ErrorContains(t, err, "must be the only message of its transaction", name)
 	}
 
 	t.Run("governance lowers the cap", func(t *testing.T) {
@@ -63,10 +63,43 @@ func TestClaimProofDecorator_ClaimCap(t *testing.T) {
 		require.ErrorContains(t, err, "transaction has 1 claim messages, more than the 0 a block takes")
 	})
 
-	t.Run("block execution does not apply it", func(t *testing.T) {
-		// ProcessProposal already rejects a proposal past the cap.
-		called, err := ante(base, execOfClaims(67, 67, 67)...)
-		require.NoError(t, err)
-		require.True(t, called)
-	})
+}
+
+// A claim is accepted only as the single message of a free claim transaction,
+// in every mode: not nested in authz MsgExec and not sent with other messages.
+// Only such a claim has its proof verified in the ante handler, so a block's
+// claim slots all hold claims that passed CheckTx with a valid proof.
+func TestClaimProofDecorator_ClaimMustBeTheOnlyMessage(t *testing.T) {
+	f := initFixture(t)
+	decorator := keeper.NewClaimProofDecorator(f.keeper)
+	ante := func(ctx sdk.Context, msgs ...sdk.Msg) (bool, error) {
+		t.Helper()
+		called := false
+		_, err := decorator.AnteHandle(ctx, msgsTx{msgs: msgs}, false, func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) {
+			called = true
+			return ctx, nil
+		})
+		return called, err
+	}
+	base := sdk.UnwrapSDKContext(f.ctx)
+	modes := map[string]sdk.Context{"CheckTx": base.WithIsCheckTx(true), "ReCheckTx": base.WithIsReCheckTx(true), "FinalizeBlock": base}
+
+	rejected := map[string][]sdk.Msg{
+		"a claim nested in MsgExec":       execOfClaims(1),
+		"200 claims nested in MsgExec":    execOfClaims(67, 67, 66),
+		"a claim sent with other message": {&types.MsgClaimWithProof{}, &types.MsgEmpty{}},
+		"another message before a claim":  {&types.MsgEmpty{}, &types.MsgClaimWithProof{}},
+		"two claims":                      {&types.MsgClaimWithProof{}, &types.MsgClaimWithProof{}},
+	}
+	for mode, ctx := range modes {
+		for name, msgs := range rejected {
+			called, err := ante(ctx, msgs...)
+			require.ErrorContains(t, err, "must be the only message of its transaction", "%s: %s", mode, name)
+			require.False(t, called, "%s: %s", mode, name)
+		}
+		// a transaction without claims passes through
+		called, err := ante(ctx, &types.MsgEmpty{})
+		require.NoError(t, err, mode)
+		require.True(t, called, mode)
+	}
 }
