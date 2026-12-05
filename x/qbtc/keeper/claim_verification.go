@@ -221,8 +221,17 @@ func (c *resolvedClaim) digest() [sha256.Size]byte {
 // first, that node rejects the full claim until the copy is in a block, and
 // the owner has to send it again after that block for the remaining UTXOs.
 //
-// A claim nested in authz MsgExec does not reach this decorator; the message
-// handler verifies it and charges ClaimProofVerifyGas.
+// CheckTx and ReCheckTx turn away any transaction, a free claim or not, with
+// more claim messages than MaxClaimsPerBlock, counting those nested in authz
+// MsgExec. Such a transaction can never be in a block: PrepareProposal leaves
+// it out, so it never pays its fee, keeps its sequence, and stays in the
+// mempool. CometBFT selects the mempool's transactions by gas before the
+// application filters them, so one declaring the block's max_gas would leave
+// every proposal empty. ReCheckTx also evicts one past a cap that governance
+// lowered.
+//
+// A claim nested in authz MsgExec does not otherwise reach this decorator; the
+// message handler verifies it and charges ClaimProofVerifyGas.
 type ClaimProofDecorator struct {
 	k *Keeper
 }
@@ -232,6 +241,12 @@ func NewClaimProofDecorator(k *Keeper) ClaimProofDecorator {
 }
 
 func (d ClaimProofDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
+	// IsCheckTx is true in CheckTx and ReCheckTx, never in FinalizeBlock.
+	if ctx.IsCheckTx() {
+		if claims, maxClaims := int64(types.CountClaimMsgs(tx.GetMsgs())), d.k.GetConfig(ctx, constants.MaxClaimsPerBlock); claims > maxClaims {
+			return ctx, sdkerror.ErrInvalidRequest.Wrapf("transaction has %d claim messages, more than the %d a block takes", claims, maxClaims)
+		}
+	}
 	if !types.IsClaimOnlyTx(tx) {
 		return next(ctx, tx, simulate)
 	}
@@ -246,7 +261,6 @@ func (d ClaimProofDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate boo
 	if err != nil {
 		return ctx, err
 	}
-	// IsCheckTx is true in CheckTx and ReCheckTx, never in FinalizeBlock.
 	mempool := ctx.IsCheckTx() && !simulate
 	if mempool {
 		pending, err := d.k.PendingClaimAddresses.Has(ctx, claim.btcAddress)
