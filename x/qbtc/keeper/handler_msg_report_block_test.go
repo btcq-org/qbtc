@@ -12,6 +12,7 @@ import (
 	"github.com/btcsuite/btcd/blockchain"
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/golang/mock/gomock"
@@ -150,11 +151,83 @@ func TestSetMsgReportBlock_MemoClaim(t *testing.T) {
 	memoAddr, err := f.GetRandomQbtcAddress()
 	require.NoError(t, err)
 
-	claim := spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, p2pkhOut(t, amount-fee), claimMemoOut(t, memoAddr))
+	claim := signTx(t, spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, p2pkhOut(t, amount-fee), claimMemoOut(t, memoAddr)))
 	c.mustSubmit(c.nextBlock(c.coinbase(), claim))
 
 	require.Equal(t, uint64(0), getTestEntitlement(t, f, claim.TxHash().String(), 0))
 	require.Equal(t, sdkmath.NewInt(amount-fee).String(), minted.String())
+}
+
+// A claim memo speaks for the inputs only if their signatures sign it.
+// SIGHASH_SINGLE and SIGHASH_NONE leave a later output unsigned, so whoever
+// relays a self-payment signed that way can append a memo naming their own
+// address. Such a transaction is not a memo claim: it mints nothing and its
+// output keeps its entitlement for a later claim.
+func TestSetMsgReportBlock_MemoClaimMustBeSigned(t *testing.T) {
+	const (
+		inputTxid = "dbdd7837a8f7e113f6038b6cf659600538c53b7a742e2b9b1f22de3039e912ba"
+		amount    = 100_000_000
+		fee       = 1_000
+	)
+	tests := []struct {
+		name string
+		// hash type of each input's signature
+		hashTypes []txscript.SigHashType
+		mints     bool
+	}{
+		{name: "SIGHASH_SINGLE, memo appended after signing", hashTypes: []txscript.SigHashType{txscript.SigHashSingle}},
+		{name: "SIGHASH_SINGLE|ANYONECANPAY, memo appended after signing", hashTypes: []txscript.SigHashType{txscript.SigHashSingle | txscript.SigHashAnyOneCanPay}},
+		{name: "SIGHASH_NONE, memo appended after signing", hashTypes: []txscript.SigHashType{txscript.SigHashNone}},
+		{name: "one of two inputs signs SIGHASH_NONE", hashTypes: []txscript.SigHashType{txscript.SigHashAll, txscript.SigHashNone}},
+		{name: "SIGHASH_ALL", hashTypes: []txscript.SigHashType{txscript.SigHashAll}, mints: true},
+		{name: "SIGHASH_ALL|ANYONECANPAY", hashTypes: []txscript.SigHashType{txscript.SigHashAll | txscript.SigHashAnyOneCanPay}, mints: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := initFixture(t)
+			require.NoError(t, f.keeper.ConstOverrides.Set(f.ctx, constants.MemoClaimDisabled.String(), 0))
+			minted := sdkmath.ZeroInt()
+			f.bankKeeper.EXPECT().MintCoins(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, _ string, coins sdk.Coins) error {
+					minted = minted.Add(coins.AmountOf(sdk.DefaultBondDenom))
+					return nil
+				}).AnyTimes()
+			f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			c := newRegtestChain(t, f, 800000)
+			ins := make([]wire.OutPoint, len(tc.hashTypes))
+			for i := range ins {
+				setTestUtxo(t, f, c.params, inputTxid, uint32(i), amount, amount)
+				ins[i] = outpoint(t, inputTxid, uint32(i))
+			}
+			memoAddr, err := f.GetRandomQbtcAddress()
+			require.NoError(t, err)
+			value := int64(len(ins))*amount - fee
+
+			tx := spendTx(ins, p2pkhOut(t, value))
+			sign := func() {
+				for i, ht := range tc.hashTypes {
+					signInput(t, tx, i, ht)
+				}
+			}
+			if tc.mints {
+				tx.AddTxOut(claimMemoOut(t, memoAddr))
+				sign()
+			} else {
+				// the signatures stay valid when the memo is appended
+				sign()
+				tx.AddTxOut(claimMemoOut(t, memoAddr))
+			}
+			c.mustSubmit(c.nextBlock(c.coinbase(), tx))
+
+			if tc.mints {
+				require.Equal(t, sdkmath.NewInt(value).String(), minted.String())
+				require.Equal(t, uint64(0), getTestEntitlement(t, f, tx.TxHash().String(), 0))
+			} else {
+				require.True(t, minted.IsZero(), "minted %s", minted)
+				require.Equal(t, uint64(value), getTestEntitlement(t, f, tx.TxHash().String(), 0))
+			}
+		})
+	}
 }
 
 // With MemoClaimDisabled set, a claim memo self-send mints nothing and is
@@ -174,7 +247,7 @@ func TestSetMsgReportBlock_MemoClaimDisabled(t *testing.T) {
 
 	require.NoError(t, f.keeper.ConstOverrides.Set(f.ctx, constants.MemoClaimDisabled.String(), 1))
 	f.bankKeeper.EXPECT().MintCoins(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-	first := spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, p2pkhOut(t, amount-fee), claimMemoOut(t, memoAddr))
+	first := signTx(t, spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, p2pkhOut(t, amount-fee), claimMemoOut(t, memoAddr)))
 	c.mustSubmit(c.nextBlock(c.coinbase(), first))
 	require.Equal(t, uint64(amount-fee), getTestEntitlement(t, f, first.TxHash().String(), 0))
 
@@ -186,7 +259,7 @@ func TestSetMsgReportBlock_MemoClaimDisabled(t *testing.T) {
 			return nil
 		}).AnyTimes()
 	f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	second := spendTx([]wire.OutPoint{outpoint(t, first.TxHash().String(), 0)}, p2pkhOut(t, amount-2*fee), claimMemoOut(t, memoAddr))
+	second := signTx(t, spendTx([]wire.OutPoint{outpoint(t, first.TxHash().String(), 0)}, p2pkhOut(t, amount-2*fee), claimMemoOut(t, memoAddr)))
 	c.mustSubmit(c.nextBlock(c.coinbase(), second))
 	require.Equal(t, uint64(0), getTestEntitlement(t, f, second.TxHash().String(), 0))
 	require.Equal(t, sdkmath.NewInt(amount-2*fee).String(), minted.String())
@@ -252,7 +325,7 @@ func TestSetMsgReportBlock_PartialEntitlementMemoClaim(t *testing.T) {
 	require.NoError(t, err)
 
 	txA := spendTx([]wire.OutPoint{outpoint(t, claimedTxid, 0), outpoint(t, dustTxid, 0)}, p2pkhOut(t, claimedSats+dustSats-fee))
-	txB := spendTx([]wire.OutPoint{outpoint(t, txA.TxHash().String(), 0)}, p2pkhOut(t, claimedSats+dustSats-2*fee), claimMemoOut(t, memoAddr))
+	txB := signTx(t, spendTx([]wire.OutPoint{outpoint(t, txA.TxHash().String(), 0)}, p2pkhOut(t, claimedSats+dustSats-2*fee), claimMemoOut(t, memoAddr)))
 	c.mustSubmit(c.nextBlock(c.coinbase(), txA, txB))
 
 	require.Equal(t, sdkmath.NewInt(dustSats-2*fee).String(), minted.String())
