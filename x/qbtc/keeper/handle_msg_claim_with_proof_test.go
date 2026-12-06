@@ -608,9 +608,12 @@ func TestClaimWithProof_Receiver(t *testing.T) {
 		// Coins must go to the receiver address, not the claimer.
 		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, receiverAccAddr, gomock.Any()).Return(nil).Times(1)
 
+		// With a receiver set nothing binds the claimer field: the
+		// broadcaster can put any address in it.
+		unrelatedAddr := qbtctestutil.GetRandomQBTCAddress()
 		msg := &types.MsgClaimWithProof{
 			BitcoinAddress:   f.btcAddress,
-			Claimer:          f.claimerAddr,
+			Claimer:          unrelatedAddr,
 			Broadcaster:      f.claimerAddr,
 			Receiver:         receiverAddr,
 			Utxos:            []types.UTXORef{{Txid: "aaab000000000000000000000000000000000000000000000000000000000001", Vout: 0}},
@@ -618,12 +621,33 @@ func TestClaimWithProof_Receiver(t *testing.T) {
 			PubKeyHashSha256: hex.EncodeToString(pubKeyHashSHA256[:]),
 		}
 
+		ctx := f.ctx.WithEventManager(sdk.NewEventManager())
 		server := keeper.NewMsgServerImpl(f.keeper)
-		resp, err := server.ClaimWithProof(f.ctx, msg)
+		resp, err := server.ClaimWithProof(ctx, msg)
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, uint32(1), resp.UtxosClaimed)
 		assert.Equal(t, uint64(60000000), resp.TotalAmountClaimed)
+
+		// The event names the signer and the paid address, and never the
+		// unbound claimer field.
+		var sawClaim bool
+		for _, e := range ctx.EventManager().Events() {
+			if e.Type != "claim_with_proof" {
+				continue
+			}
+			sawClaim = true
+			broadcaster, ok := e.GetAttribute("broadcaster")
+			require.True(t, ok)
+			require.Equal(t, f.claimerAddr, broadcaster.Value)
+			receiver, ok := e.GetAttribute("receiver")
+			require.True(t, ok)
+			require.Equal(t, receiverAddr, receiver.Value)
+			for _, attr := range e.Attributes {
+				require.NotEqual(t, unrelatedAddr, attr.Value, "attribute %s", attr.Key)
+			}
+		}
+		require.True(t, sawClaim)
 	})
 
 	t.Run("proof bound to claimer rejected when receiver set", func(t *testing.T) {

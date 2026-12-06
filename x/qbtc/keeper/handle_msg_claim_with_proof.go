@@ -132,11 +132,13 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 		s.k.applyReferral(sdkCtx, claim.referrer, recipientAddr, totalClaimed)
 	}
 
-	// Emit batch event
+	// The event names the two addresses the claim authenticates: the
+	// broadcaster signed the tx and the receiver is the destination the proof
+	// covers. msg.Claimer is neither when a receiver is set.
 	sdkCtx.EventManager().EmitEvent(
 		sdk.NewEvent(
 			"claim_with_proof",
-			sdk.NewAttribute("claimer", msg.Claimer),
+			sdk.NewAttribute("broadcaster", msg.Broadcaster),
 			sdk.NewAttribute("receiver", recipientBech32),
 			sdk.NewAttribute("referrer", msg.Referrer),
 			sdk.NewAttribute("btc_address", provenBtcAddress),
@@ -147,7 +149,7 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 	)
 
 	sdkCtx.Logger().Info("batch claimed with proof",
-		"claimer", msg.Claimer,
+		"broadcaster", msg.Broadcaster,
 		"receiver", recipientBech32,
 		"referrer", msg.Referrer,
 		"btc_address", provenBtcAddress,

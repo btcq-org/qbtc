@@ -466,6 +466,7 @@ The handler:
 3. Calls the global verifier with the chain ID, the address, the destination, the referrer and the supplied `pub_key_hash_sha256`
 4. On success, claims the listed UTXOs whose stored address equals that string by minting tokens, zeroing EntitledAmount and recording the referrer on each UTXO. UTXOs of the same key at its other address type are skipped, because the signature does not name them
 5. If the claim names a referrer, pays the referral rewards (Section 5.5)
+6. Emits a `claim_with_proof` event. Its `broadcaster` attribute is the transaction's signer and `receiver` is the address that was paid. The message's `claimer` field is not in the event: when a receiver is set, nothing binds it
 
 ---
 
