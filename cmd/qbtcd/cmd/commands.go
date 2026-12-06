@@ -16,11 +16,9 @@ import (
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/client/debug"
 	"github.com/cosmos/cosmos-sdk/client/flags"
-	"github.com/cosmos/cosmos-sdk/client/keys"
 	"github.com/cosmos/cosmos-sdk/client/pruning"
 	"github.com/cosmos/cosmos-sdk/client/rpc"
 	"github.com/cosmos/cosmos-sdk/client/snapshot"
-	"github.com/cosmos/cosmos-sdk/crypto/hd"
 	"github.com/cosmos/cosmos-sdk/server"
 	servertypes "github.com/cosmos/cosmos-sdk/server/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
@@ -73,6 +71,7 @@ func initRootCmd(
 
 	genesisCmd := genutilcli.Commands(txConfig, basicManager, app.DefaultNodeHome)
 	genesisCmd.AddCommand(NewSetUtxoChunkHashesCmd(app.DefaultNodeHome))
+	requireMlDsa65GenesisAccounts(genesisCmd, txConfig.SigningContext().AddressCodec())
 
 	// add keybase, auxiliary RPC, query, genesis, and tx child commands
 	rootCmd.AddCommand(
@@ -82,18 +81,6 @@ func initRootCmd(
 		txCommand(),
 		keysCommands(),
 	)
-}
-
-// keysCommands returns the keys commands with `keys add` defaulting to the
-// chain's only account key type; the keyring itself refuses other algorithms.
-func keysCommands() *cobra.Command {
-	cmd := keys.Commands()
-	for _, sub := range cmd.Commands() {
-		if sub.Name() == "add" {
-			setFlagDefault(sub, flags.FlagKeyType, string(hd.MlDsa65Type))
-		}
-	}
-	return cmd
 }
 
 // setGenesisBlockGasLimit runs after `qbtcd init` and sets block.max_gas in
@@ -149,6 +136,8 @@ func queryCommand() *cobra.Command {
 	return cmd
 }
 
+// txCommand returns the SDK's tx commands without multisig signing, which
+// the chain does not accept.
 func txCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:                        "tx",
@@ -159,10 +148,8 @@ func txCommand() *cobra.Command {
 	}
 
 	cmd.AddCommand(
-		authcmd.GetSignCommand(),
-		authcmd.GetSignBatchCommand(),
-		authcmd.GetMultiSignCommand(),
-		authcmd.GetMultiSignBatchCmd(),
+		refuseMultisigSigning(authcmd.GetSignCommand()),
+		refuseMultisigSigning(authcmd.GetSignBatchCommand()),
 		authcmd.GetValidateSignaturesCommand(),
 		flags.LineBreak,
 		authcmd.GetBroadcastCommand(),
