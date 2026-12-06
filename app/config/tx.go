@@ -14,6 +14,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/runtime"
 	"github.com/cosmos/cosmos-sdk/types/registry"
+	signingtypes "github.com/cosmos/cosmos-sdk/types/tx/signing"
 	"github.com/cosmos/cosmos-sdk/x/auth/ante"
 	"github.com/cosmos/cosmos-sdk/x/auth/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
@@ -26,6 +27,15 @@ func init() {
 		appmodule.Provide(ProvideModule),
 		appmodule.Provide(ProvideProtoRegistry),
 	)
+}
+
+// EnabledSignModes are the SDK sign modes the chain accepts. A signature in
+// either mode covers the whole transaction, fee and fee payer included.
+// SIGN_MODE_DIRECT_AUX is left out: it leaves the fee to another signer, and
+// nothing on this chain uses it.
+var EnabledSignModes = []signingtypes.SignMode{
+	signingtypes.SignMode_SIGN_MODE_DIRECT,
+	signingtypes.SignMode_SIGN_MODE_LEGACY_AMINO_JSON,
 }
 
 type ModuleInputs struct {
@@ -66,7 +76,7 @@ func ProvideModule(in ModuleInputs) ModuleOutputs {
 	}
 
 	txConfigOptions := tx.ConfigOptions{
-		EnabledSignModes: tx.DefaultSignModes,
+		EnabledSignModes: EnabledSignModes,
 		SigningOptions: &txsigning.Options{
 			FileResolver:          in.ProtoFileResolver,
 			AddressCodec:          in.AddressCodec,
