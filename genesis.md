@@ -85,6 +85,19 @@ node never deletes them itself.
 
 `qbtcd export --for-zero-height` is not supported; export at the last height.
 
+A chain restarted from an export must not reuse `genesis.bin`. The exported
+`genesis.json` lists every UTXO inline, as it is now: claimed UTXOs have no
+entitlement left and spent ones are gone. The snapshot would write the original
+rows back, and they could be claimed a second time. So an exported genesis has
+no `utxo_chunk_hashes`, and:
+
+- remove `config/genesis.bin` and `utxo_chunks/` from the node home before
+  starting from an export (a node that finds `genesis.bin` without hashes
+  refuses to start);
+- do not run `qbtcd genesis set-utxo-chunk-hashes` on an exported genesis. The
+  command refuses a genesis with inline UTXOs, and the node refuses a genesis
+  that has both inline UTXOs and `utxo_chunk_hashes`.
+
 ## setup firewall
 ```bash
 sudo ufw allow 26656/tcp

@@ -62,3 +62,48 @@ func TestSetUtxoChunkHashesCmd(t *testing.T) {
 	require.Equal(t, uint64(7), qbtcGenesis.BtcInitialHeight, "the rest of the qbtc genesis is kept")
 	require.JSONEq(t, `{}`, string(state["bank"]), "other modules are kept")
 }
+
+// An exported state lists its UTXOs inline. The command refuses to give it
+// the original snapshot's hashes and leaves genesis.json as it was: the
+// snapshot loaded over the export would bring back claimed and spent UTXOs.
+func TestSetUtxoChunkHashesCmd_RefusesExportedGenesis(t *testing.T) {
+	home := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(home, "config"), 0o755))
+
+	var utxoFile bytes.Buffer
+	w := protoio.NewDelimitedWriter(&utxoFile)
+	require.NoError(t, w.WriteMsg(&types.UTXO{Txid: "aa", Amount: 10, EntitledAmount: 10}))
+	require.NoError(t, os.WriteFile(filepath.Join(home, "config", "genesis.bin"), utxoFile.Bytes(), 0o644))
+
+	encCfg := moduletestutil.MakeTestEncodingConfig(module.AppModule{})
+	exported := types.GenesisState{
+		BtcInitialHeight: 7,
+		// the snapshot's UTXO after its claim
+		Utxos: []*types.UTXO{{Txid: "aa", Amount: 10, EntitledAmount: 0}},
+	}
+	appState, err := json.Marshal(map[string]json.RawMessage{
+		types.ModuleName: encCfg.Codec.MustMarshalJSON(&exported),
+	})
+	require.NoError(t, err)
+	appGenesis := genutiltypes.NewAppGenesisWithVersion("qbtc-test-1", appState)
+	appGenesis.Consensus = &genutiltypes.ConsensusGenesis{Params: cmttypes.DefaultConsensusParams()}
+	genFile := filepath.Join(home, "config", "genesis.json")
+	require.NoError(t, appGenesis.SaveAs(genFile))
+	before, err := os.ReadFile(genFile)
+	require.NoError(t, err)
+
+	cmd := NewSetUtxoChunkHashesCmd(home)
+	clientCtx := client.Context{}.WithCodec(encCfg.Codec).WithHomeDir(home)
+	cmd.SetContext(context.WithValue(context.Background(), client.ClientContextKey, &clientCtx))
+	cmd.SetArgs(nil)
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SilenceUsage = true
+	err = cmd.Execute()
+	require.ErrorContains(t, err, "already has 1 UTXOs inline")
+	require.ErrorContains(t, err, "exported state")
+
+	after, err := os.ReadFile(genFile)
+	require.NoError(t, err)
+	require.Equal(t, before, after, "genesis.json is not rewritten")
+}

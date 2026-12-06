@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"cosmossdk.io/collections"
@@ -107,6 +108,49 @@ func TestGenesis_UtxoChunkHashes(t *testing.T) {
 	exported, err := f.keeper.ExportGenesis(f.ctx)
 	require.NoError(t, err)
 	require.Empty(t, exported.UtxoChunkHashes)
+}
+
+// An exported state must not be given the snapshot its chain started from: the
+// export has a claimed UTXO at zero entitlement, and loading the snapshot over
+// it would make it claimable again. InitGenesis refuses the pair and writes
+// nothing, since InitChain does not run ValidateGenesis.
+func TestGenesis_ExportWithSnapshotHashesRefused(t *testing.T) {
+	hashes := [][]byte{bytes.Repeat([]byte{1}, 32)}
+	txid := strings.Repeat("ab", 32)
+
+	f := initFixture(t)
+	require.NoError(t, f.keeper.InitGenesis(f.ctx, types.GenesisState{UtxoChunkHashes: hashes}))
+	require.NoError(t, f.keeper.MarkUtxoChunkLoaded(f.ctx, 0))
+	// the snapshot's UTXO, after its claim
+	claimed := types.UTXO{Txid: txid, Vout: 0, Amount: 1000, EntitledAmount: 0, ScriptPubKey: &types.ScriptPubKeyResult{Address: "a"}}
+	require.NoError(t, f.keeper.Utxoes.Set(f.ctx, claimed.GetKey(), claimed))
+
+	exported, err := f.keeper.ExportGenesis(f.ctx)
+	require.NoError(t, err)
+	require.NoError(t, exported.Validate())
+	require.Len(t, exported.Utxos, 1)
+	require.Zero(t, exported.Utxos[0].EntitledAmount)
+	require.Empty(t, exported.UtxoChunkHashes)
+
+	exported.UtxoChunkHashes = hashes
+	require.ErrorContains(t, exported.Validate(), "inline utxos and 1 utxo_chunk_hashes")
+
+	imported := initFixture(t)
+	require.ErrorContains(t, imported.keeper.InitGenesis(imported.ctx, *exported), "inline utxos and 1 utxo_chunk_hashes")
+	_, err = imported.keeper.Utxoes.Get(imported.ctx, claimed.GetKey())
+	require.ErrorIs(t, err, collections.ErrNotFound)
+	_, err = imported.keeper.UtxoChunkHashes.Get(imported.ctx, 0)
+	require.ErrorIs(t, err, collections.ErrNotFound)
+
+	// without the hashes the export imports as it is, the claim included
+	exported.UtxoChunkHashes = nil
+	require.NoError(t, imported.keeper.InitGenesis(imported.ctx, *exported))
+	got, err := imported.keeper.Utxoes.Get(imported.ctx, claimed.GetKey())
+	require.NoError(t, err)
+	require.Zero(t, got.EntitledAmount)
+	loaded, err := imported.keeper.UtxoSnapshotLoaded(imported.ctx)
+	require.NoError(t, err)
+	require.True(t, loaded)
 }
 
 // The Bitcoin anchor is loaded from genesis, and an export carries the current
