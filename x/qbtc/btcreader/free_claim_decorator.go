@@ -24,6 +24,13 @@ func NewFreeClaimDecorator() FreeClaimDecorator {
 // is signed by an existing broadcaster such as the proof service. Must be
 // placed after SetUpContextDecorator so the gas meter override takes effect for
 // all downstream decorators.
+//
+// A free claim must have no timeout height, no timeout timestamp, and must not
+// be unordered (an unordered tx needs a timeout timestamp). CheckTx runs at the
+// last committed height and time, so a claim that times out there passes
+// CheckTx and can never be in the next block. It would hold its Bitcoin
+// address's place in the mempool until the next recheck, keeping the holder's
+// own claim out, at no cost to the sender.
 func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
 	if !types.IsClaimOnlyTx(tx) {
 		return next(ctx, tx, simulate)
@@ -42,6 +49,24 @@ func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	if n := len(ctx.TxBytes()); n > types.FreeClaimMaxTxBytes {
 		return ctx, errorsmod.Wrapf(sdkerrors.ErrTxTooLarge,
 			"free-claim tx is %d bytes, maximum is %d", n, types.FreeClaimMaxTxBytes)
+	}
+
+	timeoutTx, ok := tx.(sdk.TxWithUnordered)
+	if !ok {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrTxDecode, "free-claim tx must be a TxWithUnordered")
+	}
+	heightTx, ok := tx.(sdk.TxWithTimeoutHeight)
+	if !ok {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrTxDecode, "free-claim tx must be a TxWithTimeoutHeight")
+	}
+	if heightTx.GetTimeoutHeight() != 0 {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "free-claim tx must not set a timeout height")
+	}
+	if !timeoutTx.GetTimeoutTimeStamp().IsZero() {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "free-claim tx must not set a timeout timestamp")
+	}
+	if timeoutTx.GetUnordered() {
+		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "free-claim tx must not be unordered")
 	}
 
 	ctx = ctx.

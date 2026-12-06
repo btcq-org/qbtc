@@ -573,6 +573,8 @@ A free claim runs with a gas limit computed from the claim, whatever gas it decl
 
 The proof binds the address, the destination and the referrer, but not which UTXOs a claim lists. Anyone who sees a claim can resend it, under another key, with only some of its UTXOs. The coins still go where the proof says, so nothing can be stolen, but a node that receives the copy first rejects the full claim ("a claim for Bitcoin address … is already in the mempool") until the copy is in a block. The owner then sends the claim again after that block for the remaining UTXOs. A wallet or proof service that gets this error should resend after the next block.
 
+A free claim must have no timeout height, no timeout timestamp, and must not be unordered. CheckTx runs at the last committed height and block time, where a timeout equal to that height (or a timestamp just after that time) has not passed, but it has passed in every later block. Such a copy of a claim would enter the mempool, could never be in a block, and would keep the holder's own claim out of that node until the next recheck dropped it. A copy without a timeout is included like any other claim and pays the destination the proof names.
+
 CheckTx shares one ABCI lock with block execution, so a flood of claims at a node slows that node. Validators should accept transactions only through sentry or RPC nodes.
 
 ### 9.4 Trust Assumptions
