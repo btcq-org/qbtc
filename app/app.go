@@ -232,10 +232,17 @@ func New(
 		return res, nil
 	})
 
-	if err := app.Load(loadLatest); err != nil {
+	// Load installs the module manager's EndBlocker and, when it also loads
+	// the latest version, seals the app. So the app's own EndBlocker is set
+	// between the two.
+	if err := app.Load(false); err != nil {
 		panic(err)
 	}
+	app.SetEndBlocker(app.endBlocker)
 	if loadLatest {
+		if err := app.LoadLatestVersion(); err != nil {
+			panic(err)
+		}
 		if err := repairIncompleteCommit(app.CommitMultiStore(), app.GetStoreKeys(), logger); err != nil {
 			panic(err)
 		}

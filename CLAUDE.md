@@ -189,7 +189,7 @@ For a free claim tx (claim-only, no fee), `ClaimProofDecorator` (`x/qbtc/keeper/
 
 Upstream `cosmos-sdk` v0.55 and `cometbft` v0.40, no forks. See `go.mod` for exact versions. Go 1.26.5+ required.
 
-The chain accepts **ML-DSA-65 keys only**, for validator consensus keys (`consensus_params.validator.pub_key_types = ["ml_dsa_65"]`, checked by staking, by CometBFT and at InitChain by `app/genesis_guard.go`) and for account keys (`app/sig_gas_consumer.go` rejects every other pubkey type, including multisig; the CLI keyring only creates `ml_dsa_65` keys). `qbtcd init` and `qbtcd keys add` default to it.
+The chain accepts **ML-DSA-65 keys only**, for validator consensus keys (`consensus_params.validator.pub_key_types = ["ml_dsa_65"]`, checked by staking, by CometBFT and at InitChain by `app/genesis_guard.go`; `app/validator_key_types.go` writes the list back at the end of any block that changed it) and for account keys (`app/sig_gas_consumer.go` rejects every other pubkey type, including multisig; the CLI keyring only creates `ml_dsa_65` keys). `qbtcd init` and `qbtcd keys add` default to it.
 
 A signer may also use the `vultisig` sign mode (`mode_info.single.mode = 1000`), which signs SHA-256 of the `SIGN_MODE_DIRECT` SignDoc; see `app/signmode`.
 
