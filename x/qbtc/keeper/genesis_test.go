@@ -149,6 +149,48 @@ func TestGenesis_BtcAnchor(t *testing.T) {
 	require.Equal(t, tip.Bytes(), exported.BtcAnchorHeader)
 }
 
+// A chain that starts at Bitcoin height 1 has block 0 as its anchor and last
+// processed height 0. Its export, before any block, keeps the initial height:
+// genesis validation refuses an anchor without one.
+func TestGenesis_ExportKeepsInitialHeightOne(t *testing.T) {
+	f := initFixture(t)
+	newRegtestChain(t, f, 0)
+	exported, err := f.keeper.ExportGenesis(f.ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, exported.BtcAnchorHeader)
+	require.Equal(t, uint64(1), exported.BtcInitialHeight)
+
+	// no anchor, no initial height
+	empty := initFixture(t)
+	exported, err = empty.keeper.ExportGenesis(empty.ctx)
+	require.NoError(t, err)
+	require.Empty(t, exported.BtcAnchorHeader)
+	require.Zero(t, exported.BtcInitialHeight)
+}
+
+// Bitcoin lets a block's timestamp go back below that of the first block of
+// its difficulty period, and the chain accepts such a block as its tip. The
+// export then has a period start later than its anchor's timestamp, which
+// genesis validation must accept (TestGenesisState_ValidateBtcAnchor).
+func TestGenesis_ExportsTipOlderThanPeriodStart(t *testing.T) {
+	f := initFixture(t)
+	c := newRegtestChain(t, f, 800000)
+	periodStart, err := f.keeper.BtcPeriodStartTime.Get(f.ctx)
+	require.NoError(t, err)
+
+	block := c.nextBlock(c.coinbase())
+	block.Header.Timestamp = time.Unix(int64(periodStart)-600, 0)
+	mineHeader(t, &block.Header, c.params)
+	c.mustSubmit(block)
+
+	exported, err := f.keeper.ExportGenesis(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, uint32(periodStart), exported.BtcAnchorPeriodStartTime)
+	var anchor wire.BlockHeader
+	require.NoError(t, anchor.Deserialize(bytes.NewReader(exported.BtcAnchorHeader)))
+	require.Less(t, anchor.Timestamp.Unix(), int64(exported.BtcAnchorPeriodStartTime))
+}
+
 // sixtyFourInputsCircuit has the claim circuit's 64 public inputs and checks
 // nothing, so its key can be set up quickly from the unsafe test SRS.
 type sixtyFourInputsCircuit struct {

@@ -161,6 +161,10 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 		}
 		genesis.BtcAnchorHeader = tip
 		genesis.BtcAnchorPeriodStartTime = uint32(periodStart)
+		// A chain with a tip processes Bitcoin blocks, also one that started
+		// at height 1 and has processed none: its tip is block 0. Genesis
+		// validation refuses an anchor without an initial height.
+		genesis.BtcInitialHeight = lastProcessed + 1
 	case !errors.Is(err, collections.ErrNotFound):
 		return nil, fmt.Errorf("failed to export btc tip header: %w", err)
 	}
