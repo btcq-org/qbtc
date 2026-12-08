@@ -44,6 +44,9 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 		btcreader.NewFreeClaimDecorator(),
 		ante.NewExtensionOptionsDecorator(options.ExtensionOptionChecker),
 		ante.NewValidateBasicDecorator(),
+		// the validator key policy: no update of validator.pub_key_types
+		// other than ["ml_dsa_65"], see validatorKeyTypesDecorator
+		validatorKeyTypesDecorator{},
 		ante.NewTxTimeoutHeightDecorator(),
 		ante.NewValidateMemoDecorator(options.AccountKeeper),
 		ante.NewConsumeGasForTxSizeDecorator(options.AccountKeeper),

@@ -170,5 +170,8 @@ func setupTestApp(t *testing.T) (*App, sdk.Context, []simtypes.Account) {
 func mlDsa65ConsensusParams() *cmtproto.ConsensusParams {
 	params := *simtestutil.DefaultConsensusParams
 	params.Validator = &cmtproto.ValidatorParams{PubKeyTypes: []string{cmtmldsa65.KeyType}}
+	// The simulation params name a cosmos-prefixed consensus authority;
+	// qbtcd init leaves it unset, so governance is the authority.
+	params.Authority = nil
 	return &params
 }

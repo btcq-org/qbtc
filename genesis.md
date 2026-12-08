@@ -92,3 +92,20 @@ sudo ufw allow 26657/tcp
 sudo ufw allow 1317/tcp
 sudo ufw allow 30006/tcp
 ```
+
+## changing consensus parameters after launch
+
+A governance proposal with `cosmos.consensus.v1.MsgUpdateParams` must name the
+`block`, `evidence` and `validator` sections, also when it changes one value
+such as `block.max_gas`. Read the current values with
+`qbtcd q consensus params` and restate them, with
+`validator.pub_key_types = ["ml_dsa_65"]`.
+
+The chain accepts ML-DSA-65 validator keys only, and a list without
+`ml_dsa_65` would halt the chain at the next change of a validator's voting
+power. So a transaction that sets any other list is refused: a proposal that
+carries such an update cannot be submitted, and neither can the update itself,
+directly or in an authz `MsgExec`. As a fallback, if the stored list is ever
+anything else at the end of a block, the node writes `["ml_dsa_65"]` back,
+logs an error and emits a `validator_key_types_restored` event; the other
+values are kept.
