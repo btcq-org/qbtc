@@ -145,6 +145,24 @@ func TestKeysCommands_RefuseKeysTheChainRejects(t *testing.T) {
 		_, err = k.keys(passphrase+"\n", "import", "imported", armored(newMlDsa65PrivKey(t)))
 		require.NoError(t, err)
 		require.True(t, k.hasKey("imported"))
+
+		_, err = k.keys("wrong passphrase\n", "import", "wrongpass", armored(newMlDsa65PrivKey(t)))
+		require.ErrorContains(t, err, "failed to decrypt private key")
+		require.False(t, k.hasKey("wrongpass"))
+
+		_, err = k.keys(passphrase+"\n", "import", "imported", armored(newMlDsa65PrivKey(t)))
+		require.ErrorContains(t, err, "imported")
+		require.ErrorIs(t, err, keyring.ErrOverwriteKey)
+
+		// The check and the import use one keyring: with the memory backend
+		// each lookup of the client context builds a new, empty one.
+		memory := keysCommands()
+		_, err = k.run(memory, passphrase+"\n", "import", "inmemory", armored(newMlDsa65PrivKey(t)),
+			"--"+flags.FlagKeyringBackend, keyring.BackendMemory)
+		require.NoError(t, err)
+		_, err = k.run(keysCommands(), passphrase+"\n", "import", "inmemory", armored(secp256k1.GenPrivKey()),
+			"--"+flags.FlagKeyringBackend, keyring.BackendMemory)
+		require.ErrorContains(t, err, "only ml_dsa_65 account keys are accepted")
 	})
 
 	t.Run("no migrate command, no multisig in the help", func(t *testing.T) {

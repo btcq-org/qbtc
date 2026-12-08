@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,7 +12,9 @@ import (
 	"cosmossdk.io/core/address"
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/client/flags"
+	"github.com/cosmos/cosmos-sdk/client/input"
 	"github.com/cosmos/cosmos-sdk/client/keys"
+	"github.com/cosmos/cosmos-sdk/crypto"
 	"github.com/cosmos/cosmos-sdk/crypto/hd"
 	"github.com/cosmos/cosmos-sdk/crypto/keyring"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/mldsa65"
@@ -66,7 +69,7 @@ func requireMlDsa65AccountKey(pk cryptotypes.PubKey) error {
 //   - `keys add` defaults to ml_dsa_65, refuses --multisig, and takes --pubkey
 //     only for an ML-DSA-65 key (--pubkey-base64 is read as the --key-type
 //     key, which the keyring limits to ml_dsa_65);
-//   - `keys import` removes an imported key that is not ML-DSA-65;
+//   - `keys import` stores an armored key only if it is ML-DSA-65;
 //   - `keys show` does not build a multisig address from several keys;
 //   - `keys migrate`, for amino keyrings older than this chain, is removed.
 func keysCommands() *cobra.Command {
@@ -79,13 +82,7 @@ func keysCommands() *cobra.Command {
 			sub.Long = keysAddHelp
 			wrapRunE(sub, refuseUnusableNewKey)
 		case "import":
-			importKey := sub.RunE
-			sub.RunE = func(cmd *cobra.Command, args []string) error {
-				if err := importKey(cmd, args); err != nil {
-					return err
-				}
-				return removeUnusableImportedKey(cmd, args[0])
-			}
+			sub.RunE = importMlDsa65Key
 		case "show":
 			hideFlags(sub, flagMultisigThreshold)
 			sub.Use = "show [name_or_address]"
@@ -123,29 +120,34 @@ func refuseUnusableNewKey(cmd *cobra.Command, _ []string) error {
 	return requireMlDsa65AccountKey(pk)
 }
 
-// removeUnusableImportedKey deletes the key `keys import` just stored under
-// name if the chain does not accept it. An armored key names its own
-// algorithm and the keyring stores it without checking.
-func removeUnusableImportedKey(cmd *cobra.Command, name string) error {
+// importMlDsa65Key is `keys import` with the key's type checked before it is
+// stored. An armored key names its own algorithm, and the keyring stores it
+// without checking, so the SDK's command would import any key type.
+func importMlDsa65Key(cmd *cobra.Command, args []string) error {
 	clientCtx, err := client.GetClientQueryContext(cmd)
 	if err != nil {
 		return err
 	}
-	record, err := clientCtx.Keyring.Key(name)
+	name := args[0]
+	if strings.TrimSpace(name) == "" {
+		return errors.New("the provided name is invalid or empty after trimming whitespace")
+	}
+	armor, err := os.ReadFile(args[1])
 	if err != nil {
 		return err
 	}
-	pk, err := record.GetPubKey()
+	passphrase, err := input.GetPassword("Enter passphrase to decrypt your key:", bufio.NewReader(clientCtx.Input))
 	if err != nil {
 		return err
 	}
-	if keyErr := requireMlDsa65AccountKey(pk); keyErr != nil {
-		if err := clientCtx.Keyring.Delete(name); err != nil {
-			return errors.Join(keyErr, fmt.Errorf("remove imported key %s: %w", name, err))
-		}
-		return fmt.Errorf("key %s was not imported: %w", name, keyErr)
+	privKey, _, err := crypto.UnarmorDecryptPrivKey(string(armor), passphrase)
+	if err != nil {
+		return fmt.Errorf("failed to decrypt private key: %w", err)
 	}
-	return nil
+	if err := requireMlDsa65AccountKey(privKey.PubKey()); err != nil {
+		return fmt.Errorf("key %s was not imported: %w", name, err)
+	}
+	return clientCtx.Keyring.ImportPrivKey(name, string(armor), passphrase)
 }
 
 // refuseMultisigSigning makes a signing command refuse --multisig.
