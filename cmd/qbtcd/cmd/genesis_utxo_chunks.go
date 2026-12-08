@@ -43,16 +43,6 @@ an exported state does, is refused.`, types.UtxosPerChunk),
 				utxoFile = args[0]
 			}
 
-			f, err := os.Open(utxoFile)
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			hashes, err := types.UtxoChunkHashes(bufio.NewReader(f))
-			if err != nil {
-				return fmt.Errorf("%s: %w", utxoFile, err)
-			}
-
 			genFile := filepath.Join(home, "config", "genesis.json")
 			appGenesis, err := genutiltypes.AppGenesisFromFile(genFile)
 			if err != nil {
@@ -72,6 +62,18 @@ an exported state does, is refused.`, types.UtxosPerChunk),
 				return fmt.Errorf("%s already has %d UTXOs inline, so it is an exported state and complete as it is: "+
 					"a snapshot file loaded on top of it would bring back UTXOs that were claimed or spent; "+
 					"start the chain without %s", genFile, n, utxoFile)
+			}
+
+			// genesis.json is checked first: hashing a mainnet genesis.bin
+			// reads gigabytes.
+			f, err := os.Open(utxoFile)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			hashes, err := types.UtxoChunkHashes(bufio.NewReader(f))
+			if err != nil {
+				return fmt.Errorf("%s: %w", utxoFile, err)
 			}
 			qbtcGenesis.UtxoChunkHashes = hashes
 			raw, err := clientCtx.Codec.MarshalJSON(&qbtcGenesis)

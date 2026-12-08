@@ -106,4 +106,9 @@ func TestSetUtxoChunkHashesCmd_RefusesExportedGenesis(t *testing.T) {
 	after, err := os.ReadFile(genFile)
 	require.NoError(t, err)
 	require.Equal(t, before, after, "genesis.json is not rewritten")
+
+	// The refusal does not depend on the snapshot file, which is not read.
+	require.NoError(t, os.Remove(filepath.Join(home, "config", "genesis.bin")))
+	err = cmd.Execute()
+	require.ErrorContains(t, err, "already has 1 UTXOs inline")
 }
