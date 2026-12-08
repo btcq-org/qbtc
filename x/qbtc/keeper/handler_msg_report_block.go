@@ -244,6 +244,11 @@ func saturatingAdd(a, b uint64) uint64 {
 
 const claimPrefix = "claim:"
 
+// isClaimTx reports whether tx is a memo claim: two outputs, one a
+// "claim:<qbtc address>" memo, every output with value paying to an address
+// among the inputs, and every input a P2PKH or P2SH multisig spend whose
+// signatures sign every output (see signsEveryOutput for why only those).
+// Its outputs' entitlement is then minted to the memo's address.
 func (s *msgServer) isClaimTx(ctx sdk.Context, params *chaincfg.Params, tx *wire.MsgTx) bool {
 	defer telemetry.MeasureSince(time.Now(), "is_claim_tx")
 	// ignore if vOut length is not 2
@@ -261,6 +266,10 @@ func (s *msgServer) isClaimTx(ctx sdk.Context, params *chaincfg.Params, tx *wire
 	}
 	if !isSentToItself {
 		// only process the claim tx that is sent to itself
+		return false
+	}
+	if !s.inputsSignEveryOutput(ctx, tx) {
+		// the memo may not have been signed by the owners of the inputs
 		return false
 	}
 	// make sure the memo address is a valid QBTC address
@@ -340,6 +349,22 @@ func (s *msgServer) hasUtxoSendToItself(ctx sdk.Context, params *chaincfg.Params
 		}
 	}
 	return true, nil
+}
+
+// inputsSignEveryOutput reports whether the signatures of every input of tx
+// sign every output, the claim memo included. See signsEveryOutput.
+func (s *msgServer) inputsSignEveryOutput(ctx sdk.Context, tx *wire.MsgTx) bool {
+	for _, in := range tx.TxIn {
+		utxo, err := s.k.Utxoes.Get(ctx, getUTXOKey(in.PreviousOutPoint.Hash.String(), in.PreviousOutPoint.Index))
+		if err != nil || utxo.ScriptPubKey == nil {
+			return false
+		}
+		pkScript, err := hex.DecodeString(utxo.ScriptPubKey.Hex)
+		if err != nil || !signsEveryOutput(in, pkScript) {
+			return false
+		}
+	}
+	return true
 }
 
 // getClaimMemo returns the qbtc address of a "claim:<address>" memo carried as
