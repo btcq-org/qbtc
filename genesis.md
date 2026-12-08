@@ -50,7 +50,8 @@ jq --arg start "$START" \
     | .app_state.qbtc.btc_anchor_period_start_time = $period' "$GENESIS" > tmp.json && mv tmp.json "$GENESIS"
 
 # governance fund addresses (string params), kept by export and import; an
-# empty value leaves the address unset
+# empty value leaves the address unset. A module account the bank does not
+# send to (fee collector, staking pools, qbtc, reserve, referral) is refused
 jq --arg dev "<dev fund address>" --arg mkt "<marketing fund address>" \
    '.app_state.qbtc.string_params = [{"key":"DevFundAddress","value":$dev},{"key":"MarketingFundAddress","value":$mkt}]' \
    "$GENESIS" > tmp.json && mv tmp.json "$GENESIS"

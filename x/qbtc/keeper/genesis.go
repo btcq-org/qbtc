@@ -41,6 +41,9 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		return err
 	}
 	for _, item := range genState.StringParams {
+		if err := k.checkFundAddress(item.Key, item.Value); err != nil {
+			return err
+		}
 		if err := k.StringParams.Set(ctx, item.Key, item.Value); err != nil {
 			return fmt.Errorf("failed to set string param %s: %w", item.Key, err)
 		}
