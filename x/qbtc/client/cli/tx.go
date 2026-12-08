@@ -33,8 +33,10 @@ func GetTxCmd() *cobra.Command {
 // NewClaimWithProofCmd builds a MsgClaimWithProof from a JSON file produced by
 // the zkprover tool and broadcasts it. The JSON file must decode into the
 // MsgClaimWithProof proto (all hash/proof fields hex-encoded). The tx signer
-// (--from) pays fees; the ante FreeClaimDecorator waives them, so any funded
-// key works — including a key that differs from the Claimer in the JSON.
+// (--from) is the broadcaster and needs an account, but the claim pays no fee:
+// FreeClaimDecorator refuses a claim with a fee (--fees, --gas-prices), a fee
+// granter (--fee-granter) or a fee payer other than the signer (--fee-payer).
+// The signer may differ from the Claimer in the JSON.
 func NewClaimWithProofCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "claim-with-proof [msg-json-file]",
