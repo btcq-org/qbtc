@@ -14,6 +14,13 @@ import (
 func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 
+	// InitChain calls InitGenesis without the module's ValidateGenesis, so the
+	// same checks run here, before anything is written: a genesis that
+	// `qbtcd genesis validate` rejects must not start a chain.
+	if err := genState.Validate(); err != nil {
+		return fmt.Errorf("invalid %s genesis state: %w", types.ModuleName, err)
+	}
+
 	for _, utxo := range genState.Utxos {
 		err := k.Utxoes.Set(ctx, utxo.GetKey(), *utxo)
 		if err != nil {
@@ -34,11 +41,6 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		if err := k.ReferralStats.Set(ctx, addr, stats); err != nil {
 			return fmt.Errorf("failed to set referral stats %s: %w", stats.Address, err)
 		}
-	}
-	// InitChain does not run the module's ValidateGenesis, and the gov claim
-	// handler fails on a stored fund address it cannot parse.
-	if err := genState.ValidateStringParams(); err != nil {
-		return err
 	}
 	for _, item := range genState.StringParams {
 		if err := k.StringParams.Set(ctx, item.Key, item.Value); err != nil {
@@ -159,6 +161,10 @@ func (k Keeper) ExportGenesis(ctx context.Context) (*types.GenesisState, error) 
 		}
 		genesis.BtcAnchorHeader = tip
 		genesis.BtcAnchorPeriodStartTime = uint32(periodStart)
+		// A chain with a tip processes Bitcoin blocks, also one that started
+		// at height 1 and has processed none: its tip is block 0. Genesis
+		// validation refuses an anchor without an initial height.
+		genesis.BtcInitialHeight = lastProcessed + 1
 	case !errors.Is(err, collections.ErrNotFound):
 		return nil, fmt.Errorf("failed to export btc tip header: %w", err)
 	}

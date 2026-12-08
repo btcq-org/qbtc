@@ -88,6 +88,9 @@ const (
 func TestGenesisState_ValidateBtcAnchor(t *testing.T) {
 	anchor, err := hex.DecodeString(anchorHeader919295)
 	require.NoError(t, err)
+	var anchorHeader wire.BlockHeader
+	require.NoError(t, anchorHeader.Deserialize(bytes.NewReader(anchor)))
+	anchorTime := uint32(anchorHeader.Timestamp.Unix())
 	badPoW := bytes.Clone(anchor)
 	badPoW[79] ^= 0xff // nonce
 
@@ -103,7 +106,11 @@ func TestGenesisState_ValidateBtcAnchor(t *testing.T) {
 		{"short anchor", GenesisState{BtcInitialHeight: 919296, BtcAnchorHeader: anchor[:79], BtcAnchorPeriodStartTime: periodStart917280}, "79 bytes"},
 		{"anchor without proof of work", GenesisState{BtcInitialHeight: 919296, BtcAnchorHeader: badPoW, BtcAnchorPeriodStartTime: periodStart917280}, "proof-of-work"},
 		{"no period start", GenesisState{BtcInitialHeight: 919296, BtcAnchorHeader: anchor}, "btc_anchor_period_start_time"},
-		{"period start after the anchor", GenesisState{BtcInitialHeight: 919296, BtcAnchorHeader: anchor, BtcAnchorPeriodStartTime: 2_000_000_000}, "btc_anchor_period_start_time"},
+		// Bitcoin lets a block's timestamp go back below that of its period's first block.
+		{"period start after the anchor's timestamp", GenesisState{BtcInitialHeight: 919296, BtcAnchorHeader: anchor, BtcAnchorPeriodStartTime: anchorTime + 3600}, ""},
+		// The validator cannot know a header's height: 919297 makes this anchor the first block of a period.
+		{"anchor starts a period", GenesisState{BtcInitialHeight: 919297, BtcAnchorHeader: anchor, BtcAnchorPeriodStartTime: anchorTime}, ""},
+		{"anchor starts a period, other period start", GenesisState{BtcInitialHeight: 919297, BtcAnchorHeader: anchor, BtcAnchorPeriodStartTime: periodStart917280}, "must be the anchor's timestamp"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
