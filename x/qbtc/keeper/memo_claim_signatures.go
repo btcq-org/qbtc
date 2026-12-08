@@ -47,10 +47,11 @@ func signsEveryOutput(in *wire.TxIn, prevPkScript []byte) bool {
 }
 
 // multisigSignsAll checks the items a standard m-of-n multisig script consumes:
-// an empty dummy, then exactly m signatures.
+// an empty dummy, then exactly m signatures, at least one. A 0-of-n script is
+// spent with no signature at all, so nothing signs the memo.
 func multisigSignsAll(script []byte, items [][]byte) bool {
 	_, required, err := txscript.CalcMultiSigStats(script)
-	if err != nil || len(items) != required+1 || len(items[0]) != 0 {
+	if err != nil || required < 1 || len(items) != required+1 || len(items[0]) != 0 {
 		return false
 	}
 	for _, sig := range items[1:] {

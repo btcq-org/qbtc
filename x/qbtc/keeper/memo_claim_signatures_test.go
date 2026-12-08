@@ -115,6 +115,9 @@ func TestSignsEveryOutput(t *testing.T) {
 	multisig2of3, err := txscript.MultiSigScript(pubKeys, 2)
 	require.NoError(t, err)
 	p2shMultisig := payTo(btcutil.NewAddressScriptHash(multisig2of2, params))
+	zeroOfZero := []byte{txscript.OP_0, txscript.OP_0, txscript.OP_CHECKMULTISIG}
+	require.Equal(t, txscript.MultiSigTy, txscript.GetScriptClass(zeroOfZero))
+	p2shZeroOfZero := payTo(btcutil.NewAddressScriptHash(zeroOfZero, params))
 	wsh := sha256.Sum256(multisig2of3)
 	p2wshMultisig := payTo(btcutil.NewAddressWitnessScriptHash(wsh[:], params))
 	p2shP2wshMultisig := payTo(btcutil.NewAddressScriptHash(p2wshMultisig, params))
@@ -188,6 +191,10 @@ func TestSignsEveryOutput(t *testing.T) {
 		}},
 		spendCase{name: "p2pkh scriptSig with a non-push opcode", pkScript: p2pkh, want: false, fill: func(s *memoSpend) {
 			s.tx.TxIn[0].SignatureScript = append(pushes(t, s.legacySig(p2pkh, all, key), pubKey), txscript.OP_NOP)
+		}},
+		// 0-of-0 multisig: anyone can spend it, and nothing signs the memo
+		spendCase{name: "p2sh 0-of-0 multisig", pkScript: p2shZeroOfZero, want: false, fill: func(s *memoSpend) {
+			s.tx.TxIn[0].SignatureScript = pushes(t, nil, zeroOfZero)
 		}},
 		spendCase{name: "bare public key", pkScript: singleKeyScript, want: false, fill: func(s *memoSpend) {
 			s.tx.TxIn[0].SignatureScript = pushes(t, s.legacySig(singleKeyScript, all, key))
