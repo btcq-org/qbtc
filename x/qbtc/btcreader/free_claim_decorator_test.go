@@ -120,7 +120,7 @@ func TestFreeClaimDecorator_RejectsMultiMsgClaimTx(t *testing.T) {
 }
 
 // A free claim that can time out is rejected in every mode: one that times out
-// at the height or time CheckTx runs at would pass CheckTx, never be in a
+// at the height or time CheckTx runs at would pass CheckTx, fail in any later
 // block, and hold its Bitcoin address's place in the mempool meanwhile.
 func TestFreeClaimDecorator_RejectsTimeouts(t *testing.T) {
 	claimer := sdk.AccAddress([]byte("timeout-claimer-addr-0001"))
@@ -128,7 +128,7 @@ func TestFreeClaimDecorator_RejectsTimeouts(t *testing.T) {
 	blockTime := time.Unix(1_800_000_000, 0).UTC()
 	claimTx := func() fakeTx {
 		return fakeTx{
-			msgs:    []sdk.Msg{&types.MsgClaimWithProof{Claimer: claimer.String(), Utxos: make([]types.UTXORef, 1)}},
+			msgs:    []sdk.Msg{&types.MsgClaimWithProof{Claimer: claimer.String(), Broadcaster: claimer.String(), Utxos: make([]types.UTXORef, 1)}},
 			signers: [][]byte{claimer},
 			payer:   claimer,
 		}

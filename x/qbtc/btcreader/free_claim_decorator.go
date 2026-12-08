@@ -28,9 +28,10 @@ func NewFreeClaimDecorator() FreeClaimDecorator {
 // A free claim must have no timeout height, no timeout timestamp, and must not
 // be unordered (an unordered tx needs a timeout timestamp). CheckTx runs at the
 // last committed height and time, so a claim that times out there passes
-// CheckTx and can never be in the next block. It would hold its Bitcoin
-// address's place in the mempool until the next recheck, keeping the holder's
-// own claim out, at no cost to the sender.
+// CheckTx and fails in any later block. It would hold its Bitcoin address's
+// place in the mempool until the next recheck, keeping the holder's own claim
+// out, and if a proposer includes it, it fails there and takes a claim slot of
+// that block, all at no cost to the sender.
 func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
 	if !types.IsClaimOnlyTx(tx) {
 		return next(ctx, tx, simulate)
