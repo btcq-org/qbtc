@@ -53,6 +53,14 @@ func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 			"free-claim tx is %d bytes, maximum is %d", n, types.FreeClaimMaxTxBytes)
 	}
 
+	// The fee checks below read fields that ValidateBasicDecorator, which
+	// runs after this decorator, has not checked yet; the SDK's getters panic
+	// on a fee coin without an amount or a payer that is not an address.
+	if validateBasic, ok := tx.(sdk.HasValidateBasic); ok {
+		if err := validateBasic.ValidateBasic(); err != nil {
+			return ctx, err
+		}
+	}
 	feeTx, ok := tx.(sdk.FeeTx)
 	if !ok {
 		return ctx, errorsmod.Wrap(sdkerrors.ErrTxDecode, "free-claim tx must be a FeeTx")
@@ -60,7 +68,7 @@ func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	if fee := feeTx.GetFee(); !fee.IsZero() {
 		return ctx, errorsmod.Wrapf(sdkerrors.ErrInvalidRequest, "free-claim tx must not pay a fee, got %s", fee)
 	}
-	if len(feeTx.FeeGranter()) != 0 {
+	if namesFeeGranter(feeTx) {
 		return ctx, errorsmod.Wrap(sdkerrors.ErrInvalidRequest, "free-claim tx must not name a fee granter")
 	}
 	claim := tx.GetMsgs()[0].(*types.MsgClaimWithProof)
@@ -77,4 +85,16 @@ func (fcd FreeClaimDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 		WithMinGasPrices(sdk.DecCoins{})
 
 	return next(ctx, tx, simulate)
+}
+
+// namesFeeGranter reports whether tx names a fee granter. The SDK's getter
+// panics on a granter that is not a valid address, which is a named granter
+// too.
+func namesFeeGranter(tx sdk.FeeTx) (named bool) {
+	defer func() {
+		if recover() != nil {
+			named = true
+		}
+	}()
+	return len(tx.FeeGranter()) != 0
 }
