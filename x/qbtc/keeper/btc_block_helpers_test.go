@@ -96,6 +96,26 @@ func signTx(t *testing.T, tx *wire.MsgTx) *wire.MsgTx {
 	return tx
 }
 
+// blockScriptFlags are the script rules Bitcoin enforces in blocks today.
+const blockScriptFlags = txscript.ScriptBip16 | txscript.ScriptVerifyDERSignatures |
+	txscript.ScriptVerifyCheckLockTimeVerify | txscript.ScriptVerifyCheckSequenceVerify |
+	txscript.ScriptVerifyWitness | txscript.ScriptStrictMultiSig | txscript.ScriptVerifyTaproot
+
+// requireValidSpends runs every input of tx, each spending amount sats locked
+// by pkScript, through the script engine under the rules Bitcoin enforces in
+// blocks. The handler does not execute scripts, so a test transaction is only
+// what Bitcoin would accept if this passes.
+func requireValidSpends(t *testing.T, tx *wire.MsgTx, pkScript []byte, amount int64) {
+	t.Helper()
+	fetcher := txscript.NewCannedPrevOutputFetcher(pkScript, amount)
+	hashes := txscript.NewTxSigHashes(tx, fetcher)
+	for i := range tx.TxIn {
+		vm, err := txscript.NewEngine(pkScript, tx, i, blockScriptFlags, nil, hashes, amount, fetcher)
+		require.NoError(t, err)
+		require.NoError(t, vm.Execute(), "input %d", i)
+	}
+}
+
 // setTestUtxo preloads a UTXO paying to testPkHash on the given network.
 func setTestUtxo(t *testing.T, f *fixture, params *chaincfg.Params, txid string, vout uint32, amount, entitled uint64) {
 	t.Helper()

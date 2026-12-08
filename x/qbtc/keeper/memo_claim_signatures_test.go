@@ -12,6 +12,8 @@ import (
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/stretchr/testify/require"
+
+	"github.com/btcq-org/qbtc/x/qbtc/types"
 )
 
 // consensusScriptFlags are the script rules Bitcoin enforces in blocks today.
@@ -118,8 +120,6 @@ func TestSignsEveryOutput(t *testing.T) {
 	p2shP2wshMultisig := payTo(btcutil.NewAddressScriptHash(p2wshMultisig, params))
 	singleKeyScript, err := txscript.NewScriptBuilder().AddData(pubKey).AddOp(txscript.OP_CHECKSIG).Script()
 	require.NoError(t, err)
-	singleKeyHash := sha256.Sum256(singleKeyScript)
-	p2wshSingleKey := payTo(btcutil.NewAddressWitnessScriptHash(singleKeyHash[:], params))
 
 	const (
 		all       = txscript.SigHashAll
@@ -134,10 +134,7 @@ func TestSignsEveryOutput(t *testing.T) {
 		name     string
 		pkScript []byte
 		fill     func(s *memoSpend)
-		// parserOnly marks a spend the test cannot sign, so it is not run
-		// through the script engine.
-		parserOnly bool
-		want       bool
+		want     bool
 	}
 	var cases []spendCase
 
@@ -145,6 +142,8 @@ func TestSignsEveryOutput(t *testing.T) {
 		all: "SIGHASH_ALL", allACP: "SIGHASH_ALL|ANYONECANPAY", single: "SIGHASH_SINGLE",
 		singleACP: "SIGHASH_SINGLE|ANYONECANPAY", none: "SIGHASH_NONE", noneACP: "SIGHASH_NONE|ANYONECANPAY",
 	}
+	// The spend forms whose signatures are in the scriptSig: the hash type
+	// decides.
 	for _, ht := range []txscript.SigHashType{all, allACP, single, singleACP, none, noneACP} {
 		want := ht == all || ht == allACP
 		name := hashTypeNames[ht]
@@ -152,48 +151,35 @@ func TestSignsEveryOutput(t *testing.T) {
 			spendCase{name: "p2pkh " + name, pkScript: p2pkh, want: want, fill: func(s *memoSpend) {
 				s.tx.TxIn[0].SignatureScript = pushes(t, s.legacySig(p2pkh, ht, key), pubKey)
 			}},
-			spendCase{name: "p2wpkh " + name, pkScript: p2wpkh, want: want, fill: func(s *memoSpend) {
-				s.tx.TxIn[0].Witness = wire.TxWitness{s.witnessSig(p2wpkh, ht, key), pubKey}
-			}},
-			spendCase{name: "p2sh-p2wpkh " + name, pkScript: p2shP2wpkh, want: want, fill: func(s *memoSpend) {
-				s.tx.TxIn[0].SignatureScript = pushes(t, p2wpkh)
-				s.tx.TxIn[0].Witness = wire.TxWitness{s.witnessSig(p2wpkh, ht, key), pubKey}
-			}},
-			spendCase{name: "p2tr key path " + name, pkScript: p2tr, want: want, fill: func(s *memoSpend) {
-				s.tx.TxIn[0].Witness = wire.TxWitness{s.taprootSig(ht, key)}
-			}},
-			spendCase{name: "p2wsh 2-of-3 multisig, second signature " + name, pkScript: p2wshMultisig, want: want, fill: func(s *memoSpend) {
-				s.tx.TxIn[0].Witness = wire.TxWitness{nil, s.witnessSig(multisig2of3, all, keys[0]), s.witnessSig(multisig2of3, ht, keys[1]), multisig2of3}
+			spendCase{name: "p2sh 2-of-2 multisig, second signature " + name, pkScript: p2shMultisig, want: want, fill: func(s *memoSpend) {
+				s.tx.TxIn[0].SignatureScript = pushes(t, nil, s.legacySig(multisig2of2, all, keys[0]), s.legacySig(multisig2of2, ht, keys[1]), multisig2of2)
 			}},
 		)
 	}
 
 	cases = append(cases,
-		spendCase{name: "p2tr key path SIGHASH_DEFAULT", pkScript: p2tr, want: true, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].Witness = wire.TxWitness{s.taprootSig(txscript.SigHashDefault, key)}
+		// The spend forms whose signatures are in the witness, each signed
+		// with SIGHASH_ALL: the chain is not given the witness, so it cannot
+		// tell them from a SIGHASH_NONE spend and refuses them all.
+		spendCase{name: "p2wpkh SIGHASH_ALL", pkScript: p2wpkh, want: false, fill: func(s *memoSpend) {
+			s.tx.TxIn[0].Witness = wire.TxWitness{s.witnessSig(p2wpkh, all, key), pubKey}
 		}},
-		spendCase{name: "p2tr key path with an annex, SIGHASH_DEFAULT", pkScript: p2tr, parserOnly: true, want: true, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].Witness = wire.TxWitness{make([]byte, 64), {txscript.TaprootAnnexTag, 1}}
+		spendCase{name: "p2sh-p2wpkh SIGHASH_ALL", pkScript: p2shP2wpkh, want: false, fill: func(s *memoSpend) {
+			s.tx.TxIn[0].SignatureScript = pushes(t, p2wpkh)
+			s.tx.TxIn[0].Witness = wire.TxWitness{s.witnessSig(p2wpkh, all, key), pubKey}
 		}},
-		spendCase{name: "p2tr key path with an annex, SIGHASH_SINGLE", pkScript: p2tr, parserOnly: true, want: false, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].Witness = wire.TxWitness{append(make([]byte, 64), byte(single)), {txscript.TaprootAnnexTag, 1}}
+		spendCase{name: "p2wsh 2-of-3 multisig SIGHASH_ALL", pkScript: p2wshMultisig, want: false, fill: func(s *memoSpend) {
+			s.tx.TxIn[0].Witness = wire.TxWitness{nil, s.witnessSig(multisig2of3, all, keys[0]), s.witnessSig(multisig2of3, all, keys[1]), multisig2of3}
 		}},
-		spendCase{name: "p2tr script path", pkScript: p2tr, parserOnly: true, want: false, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].Witness = wire.TxWitness{append(make([]byte, 64), byte(all)), singleKeyScript, make([]byte, 33)}
-		}},
-		spendCase{name: "p2sh 2-of-2 multisig, both SIGHASH_ALL", pkScript: p2shMultisig, want: true, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].SignatureScript = pushes(t, nil, s.legacySig(multisig2of2, all, keys[0]), s.legacySig(multisig2of2, all, keys[1]), multisig2of2)
-		}},
-		spendCase{name: "p2sh 2-of-2 multisig, one SIGHASH_SINGLE", pkScript: p2shMultisig, want: false, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].SignatureScript = pushes(t, nil, s.legacySig(multisig2of2, all, keys[0]), s.legacySig(multisig2of2, single, keys[1]), multisig2of2)
-		}},
-		spendCase{name: "p2sh-p2wsh 2-of-3 multisig, both SIGHASH_ALL", pkScript: p2shP2wshMultisig, want: true, fill: func(s *memoSpend) {
+		spendCase{name: "p2sh-p2wsh 2-of-3 multisig SIGHASH_ALL", pkScript: p2shP2wshMultisig, want: false, fill: func(s *memoSpend) {
 			s.tx.TxIn[0].SignatureScript = pushes(t, p2wshMultisig)
 			s.tx.TxIn[0].Witness = wire.TxWitness{nil, s.witnessSig(multisig2of3, all, keys[1]), s.witnessSig(multisig2of3, all, keys[2]), multisig2of3}
 		}},
-		spendCase{name: "p2sh-p2wsh 2-of-3 multisig, one SIGHASH_NONE", pkScript: p2shP2wshMultisig, want: false, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].SignatureScript = pushes(t, p2wshMultisig)
-			s.tx.TxIn[0].Witness = wire.TxWitness{nil, s.witnessSig(multisig2of3, none, keys[1]), s.witnessSig(multisig2of3, all, keys[2]), multisig2of3}
+		spendCase{name: "p2tr key path SIGHASH_DEFAULT", pkScript: p2tr, want: false, fill: func(s *memoSpend) {
+			s.tx.TxIn[0].Witness = wire.TxWitness{s.taprootSig(txscript.SigHashDefault, key)}
+		}},
+		spendCase{name: "p2tr key path SIGHASH_ALL", pkScript: p2tr, want: false, fill: func(s *memoSpend) {
+			s.tx.TxIn[0].Witness = wire.TxWitness{s.taprootSig(all, key)}
 		}},
 		// Legacy consensus allows extra items and non-push opcodes in a
 		// scriptSig; the stack is then not what the two pushes suggest.
@@ -202,9 +188,6 @@ func TestSignsEveryOutput(t *testing.T) {
 		}},
 		spendCase{name: "p2pkh scriptSig with a non-push opcode", pkScript: p2pkh, want: false, fill: func(s *memoSpend) {
 			s.tx.TxIn[0].SignatureScript = append(pushes(t, s.legacySig(p2pkh, all, key), pubKey), txscript.OP_NOP)
-		}},
-		spendCase{name: "p2wsh single-key script", pkScript: p2wshSingleKey, want: false, fill: func(s *memoSpend) {
-			s.tx.TxIn[0].Witness = wire.TxWitness{s.witnessSig(singleKeyScript, all, key), singleKeyScript}
 		}},
 		spendCase{name: "bare public key", pkScript: singleKeyScript, want: false, fill: func(s *memoSpend) {
 			s.tx.TxIn[0].SignatureScript = pushes(t, s.legacySig(singleKeyScript, all, key))
@@ -215,12 +198,24 @@ func TestSignsEveryOutput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newMemoSpend(t, tc.pkScript)
 			tc.fill(s)
-			if !tc.parserOnly {
-				require.NoError(t, s.verify(), "the test spend must be valid in a block")
-			}
-			require.Equal(t, tc.want, signsEveryOutput(s.tx.TxIn[0], tc.pkScript))
+			require.NoError(t, s.verify(), "the test spend must be valid in a block")
+			require.Equal(t, tc.want, signsEveryOutput(asCommitted(t, s.tx).TxIn[0], tc.pkScript))
 		})
 	}
+}
+
+// asCommitted returns tx as the chain gets it: taken from a block commit,
+// which carries each transaction without its witness data.
+func asCommitted(t *testing.T, tx *wire.MsgTx) *wire.MsgTx {
+	t.Helper()
+	block := wire.NewMsgBlock(&wire.BlockHeader{})
+	require.NoError(t, block.AddTransaction(tx))
+	commit, err := types.NewBtcBlockCommit(block)
+	require.NoError(t, err)
+	_, txs, err := types.ParseBtcBlockCommit(commit)
+	require.NoError(t, err)
+	require.Len(t, txs, 1)
+	return txs[0]
 }
 
 // schnorrKey returns the BIP-86 output key of key, as a key-path-only

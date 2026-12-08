@@ -15,54 +15,35 @@ import (
 // could add or change the memo.
 //
 // Bitcoin consensus has already verified the signatures; this reads only their
-// hash types, which cannot change without invalidating them. The input must
-// have one of the spend forms below, written the standard way; any other
-// input, for example a taproot script-path spend or a non-standard script,
-// returns false.
+// hash types, which cannot change without invalidating them. It can read them
+// only where they are in the scriptSig: a block commit carries each
+// transaction without its witness data (types.NewBtcBlockCommit), so in is
+// never given the signatures of a SegWit or taproot input. The input must
+// therefore have one of the two spend forms below, written the standard way.
+// Every other input returns false: P2WPKH, P2WSH and taproot, their P2SH
+// wrapped forms, and any non-standard script. A transaction with such an
+// input is not a memo claim, and its outputs keep their entitlement.
 func signsEveryOutput(in *wire.TxIn, prevPkScript []byte) bool {
+	pushes, ok := scriptPushes(in.SignatureScript)
+	if !ok {
+		return false
+	}
 	switch txscript.GetScriptClass(prevPkScript) {
 	case txscript.PubKeyHashTy:
 		// scriptSig: <sig> <pubkey>
-		pushes, ok := scriptPushes(in.SignatureScript)
-		return ok && len(pushes) == 2 && len(in.Witness) == 0 && signsAllOutputs(pushes[0])
-	case txscript.WitnessV0PubKeyHashTy:
-		return len(in.SignatureScript) == 0 && witnessPubKeyHashSignsAll(in.Witness)
-	case txscript.WitnessV0ScriptHashTy:
-		return len(in.SignatureScript) == 0 && witnessMultisigSignsAll(in.Witness)
-	case txscript.WitnessV1TaprootTy:
-		return len(in.SignatureScript) == 0 && taprootKeyPathSignsAll(in.Witness)
+		return len(pushes) == 2 && signsAllOutputs(pushes[0])
 	case txscript.ScriptHashTy:
-		// scriptSig: <items...> <redeem script>
-		pushes, ok := scriptPushes(in.SignatureScript)
-		if !ok || len(pushes) == 0 {
+		// scriptSig: <empty> <sig>... <redeem script>, the redeem script a
+		// standard m-of-n multisig. A redeem script that is a witness program
+		// has its signatures in the witness.
+		if len(pushes) == 0 {
 			return false
 		}
 		redeemScript := pushes[len(pushes)-1]
-		switch txscript.GetScriptClass(redeemScript) {
-		case txscript.WitnessV0PubKeyHashTy:
-			return len(pushes) == 1 && witnessPubKeyHashSignsAll(in.Witness)
-		case txscript.WitnessV0ScriptHashTy:
-			return len(pushes) == 1 && witnessMultisigSignsAll(in.Witness)
-		case txscript.MultiSigTy:
-			return len(in.Witness) == 0 && multisigSignsAll(redeemScript, pushes[:len(pushes)-1])
-		}
+		return txscript.GetScriptClass(redeemScript) == txscript.MultiSigTy &&
+			multisigSignsAll(redeemScript, pushes[:len(pushes)-1])
 	}
 	return false
-}
-
-// witnessPubKeyHashSignsAll checks a P2WPKH witness: <sig> <pubkey>.
-func witnessPubKeyHashSignsAll(witness wire.TxWitness) bool {
-	return len(witness) == 2 && signsAllOutputs(witness[0])
-}
-
-// witnessMultisigSignsAll checks a P2WSH witness spending a standard
-// multisig script: <empty> <sig>... <witness script>.
-func witnessMultisigSignsAll(witness wire.TxWitness) bool {
-	if len(witness) == 0 {
-		return false
-	}
-	script := witness[len(witness)-1]
-	return txscript.GetScriptClass(script) == txscript.MultiSigTy && multisigSignsAll(script, witness[:len(witness)-1])
 }
 
 // multisigSignsAll checks the items a standard m-of-n multisig script consumes:
@@ -78,22 +59,6 @@ func multisigSignsAll(script []byte, items [][]byte) bool {
 		}
 	}
 	return true
-}
-
-// taprootKeyPathSignsAll checks a taproot key-path witness: one signature,
-// optionally followed by an annex. A 64-byte signature uses
-// SIGHASH_DEFAULT, which signs every output.
-func taprootKeyPathSignsAll(witness wire.TxWitness) bool {
-	if len(witness) >= 2 {
-		if last := witness[len(witness)-1]; len(last) > 0 && last[0] == txscript.TaprootAnnexTag {
-			witness = witness[:len(witness)-1]
-		}
-	}
-	if len(witness) != 1 {
-		return false
-	}
-	sig := witness[0]
-	return len(sig) == 64 || (len(sig) == 65 && signsAllOutputs(sig))
 }
 
 // signsAllOutputs reports whether a signature's hash-type byte is

@@ -3,6 +3,7 @@ package keeper_test
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"cosmossdk.io/collections"
 	sdkmath "cosmossdk.io/math"
 	"github.com/btcsuite/btcd/blockchain"
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
@@ -209,14 +211,20 @@ func TestSetMsgReportBlock_MemoClaimMustBeSigned(t *testing.T) {
 					signInput(t, tx, i, ht)
 				}
 			}
-			if tc.mints {
+			// A SIGHASH_ALL signature covers the memo, so the memo is there
+			// when it signs. Without one, the memo is appended afterwards and
+			// the signatures stay valid.
+			memoIsSigned := slices.ContainsFunc(tc.hashTypes, func(ht txscript.SigHashType) bool {
+				return ht&^txscript.SigHashAnyOneCanPay == txscript.SigHashAll
+			})
+			if memoIsSigned {
 				tx.AddTxOut(claimMemoOut(t, memoAddr))
 				sign()
 			} else {
-				// the signatures stay valid when the memo is appended
 				sign()
 				tx.AddTxOut(claimMemoOut(t, memoAddr))
 			}
+			requireValidSpends(t, tx, p2pkhOut(t, 0).PkScript, amount)
 			c.mustSubmit(c.nextBlock(c.coinbase(), tx))
 
 			if tc.mints {
@@ -225,6 +233,116 @@ func TestSetMsgReportBlock_MemoClaimMustBeSigned(t *testing.T) {
 			} else {
 				require.True(t, minted.IsZero(), "minted %s", minted)
 				require.Equal(t, uint64(value), getTestEntitlement(t, f, tx.TxHash().String(), 0))
+			}
+		})
+	}
+}
+
+// A block commit carries transactions without witness data, so the chain
+// cannot read the hash type of a SegWit input's signature. A memo claim that
+// spends one is not minted, even though it signs the memo with SIGHASH_ALL:
+// its output keeps its entitlement, which a P2WPKH holder can claim with a
+// proof.
+func TestSetMsgReportBlock_SegWitMemoClaimIsNotMinted(t *testing.T) {
+	const (
+		inputTxid = "dbdd7837a8f7e113f6038b6cf659600538c53b7a742e2b9b1f22de3039e912ba"
+		amount    = 100_000_000
+		fee       = 1_000
+	)
+	f := initFixture(t)
+	require.NoError(t, f.keeper.ConstOverrides.Set(f.ctx, constants.MemoClaimDisabled.String(), 0))
+	f.bankKeeper.EXPECT().MintCoins(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+	c := newRegtestChain(t, f, 800000)
+
+	addr, err := btcutil.NewAddressWitnessPubKeyHash(testPkHash, c.params)
+	require.NoError(t, err)
+	pkScript, err := txscript.PayToAddrScript(addr)
+	require.NoError(t, err)
+	utxo := types.UTXO{
+		Txid: inputTxid, Amount: amount, EntitledAmount: amount,
+		ScriptPubKey: &types.ScriptPubKeyResult{Hex: hex.EncodeToString(pkScript), Type: "witness_v0_keyhash", Address: addr.EncodeAddress()},
+	}
+	require.NoError(t, f.keeper.Utxoes.Set(f.ctx, utxo.GetKey(), utxo))
+	memoAddr, err := f.GetRandomQbtcAddress()
+	require.NoError(t, err)
+
+	tx := spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, wire.NewTxOut(amount-fee, pkScript), claimMemoOut(t, memoAddr))
+	fetcher := txscript.NewCannedPrevOutputFetcher(pkScript, amount)
+	witness, err := txscript.WitnessSignature(tx, txscript.NewTxSigHashes(tx, fetcher), 0, amount, pkScript, txscript.SigHashAll, testKey, true)
+	require.NoError(t, err)
+	tx.TxIn[0].Witness = witness
+	requireValidSpends(t, tx, pkScript, amount)
+
+	c.mustSubmit(c.nextBlock(c.coinbase(), tx))
+	require.Equal(t, uint64(amount-fee), getTestEntitlement(t, f, tx.TxHash().String(), 0))
+}
+
+// A P2SH multisig has its signatures in the scriptSig, so the chain can read
+// their hash types: a memo claim signed by every required key with SIGHASH_ALL
+// is minted, and one where a key signs SIGHASH_NONE is not.
+func TestSetMsgReportBlock_P2SHMultisigMemoClaim(t *testing.T) {
+	const (
+		inputTxid = "dbdd7837a8f7e113f6038b6cf659600538c53b7a742e2b9b1f22de3039e912ba"
+		amount    = 100_000_000
+		fee       = 1_000
+	)
+	otherKey, _ := btcec.PrivKeyFromBytes(bytes.Repeat([]byte{0x77}, 32))
+	for _, tc := range []struct {
+		name       string
+		secondSign txscript.SigHashType
+		mints      bool
+	}{
+		{name: "both keys sign SIGHASH_ALL", secondSign: txscript.SigHashAll, mints: true},
+		{name: "one key signs SIGHASH_NONE", secondSign: txscript.SigHashNone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := initFixture(t)
+			require.NoError(t, f.keeper.ConstOverrides.Set(f.ctx, constants.MemoClaimDisabled.String(), 0))
+			minted := sdkmath.ZeroInt()
+			f.bankKeeper.EXPECT().MintCoins(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, _ string, coins sdk.Coins) error {
+					minted = minted.Add(coins.AmountOf(sdk.DefaultBondDenom))
+					return nil
+				}).AnyTimes()
+			f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			c := newRegtestChain(t, f, 800000)
+
+			var pubKeys []*btcutil.AddressPubKey
+			for _, key := range []*btcec.PrivateKey{testKey, otherKey} {
+				pubKey, err := btcutil.NewAddressPubKey(key.PubKey().SerializeCompressed(), c.params)
+				require.NoError(t, err)
+				pubKeys = append(pubKeys, pubKey)
+			}
+			redeemScript, err := txscript.MultiSigScript(pubKeys, 2)
+			require.NoError(t, err)
+			addr, err := btcutil.NewAddressScriptHash(redeemScript, c.params)
+			require.NoError(t, err)
+			pkScript, err := txscript.PayToAddrScript(addr)
+			require.NoError(t, err)
+			utxo := types.UTXO{
+				Txid: inputTxid, Amount: amount, EntitledAmount: amount,
+				ScriptPubKey: &types.ScriptPubKeyResult{Hex: hex.EncodeToString(pkScript), Type: "scripthash", Address: addr.EncodeAddress()},
+			}
+			require.NoError(t, f.keeper.Utxoes.Set(f.ctx, utxo.GetKey(), utxo))
+			memoAddr, err := f.GetRandomQbtcAddress()
+			require.NoError(t, err)
+
+			tx := spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, wire.NewTxOut(amount-fee, pkScript), claimMemoOut(t, memoAddr))
+			first, err := txscript.RawTxInSignature(tx, 0, redeemScript, txscript.SigHashAll, testKey)
+			require.NoError(t, err)
+			second, err := txscript.RawTxInSignature(tx, 0, redeemScript, tc.secondSign, otherKey)
+			require.NoError(t, err)
+			tx.TxIn[0].SignatureScript, err = txscript.NewScriptBuilder().AddOp(txscript.OP_0).AddData(first).AddData(second).AddData(redeemScript).Script()
+			require.NoError(t, err)
+			requireValidSpends(t, tx, pkScript, amount)
+
+			c.mustSubmit(c.nextBlock(c.coinbase(), tx))
+			if tc.mints {
+				require.Equal(t, sdkmath.NewInt(amount-fee).String(), minted.String())
+				require.Equal(t, uint64(0), getTestEntitlement(t, f, tx.TxHash().String(), 0))
+			} else {
+				require.True(t, minted.IsZero(), "minted %s", minted)
+				require.Equal(t, uint64(amount-fee), getTestEntitlement(t, f, tx.TxHash().String(), 0))
 			}
 		})
 	}

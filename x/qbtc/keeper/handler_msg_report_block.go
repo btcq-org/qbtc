@@ -246,7 +246,8 @@ const claimPrefix = "claim:"
 
 // isClaimTx reports whether tx is a memo claim: two outputs, one a
 // "claim:<qbtc address>" memo, every output with value paying to an address
-// among the inputs, and every input signed in a way that signs every output.
+// among the inputs, and every input a P2PKH or P2SH multisig spend whose
+// signatures sign every output (see signsEveryOutput for why only those).
 // Its outputs' entitlement is then minted to the memo's address.
 func (s *msgServer) isClaimTx(ctx sdk.Context, params *chaincfg.Params, tx *wire.MsgTx) bool {
 	defer telemetry.MeasureSince(time.Now(), "is_claim_tx")
