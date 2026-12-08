@@ -119,6 +119,7 @@ func TestPrepareUtxoChunks(t *testing.T) {
 		require.ErrorContains(t, err, "no utxo_chunk_hashes")
 		require.ErrorContains(t, err, "exported state")
 		require.ErrorContains(t, err, "must be removed")
+		require.ErrorContains(t, err, "set-utxo-chunk-hashes --home "+ul.DataDir)
 	})
 	t.Run("no snapshot", func(t *testing.T) {
 		ul := NewUtxoLoader(t.TempDir())

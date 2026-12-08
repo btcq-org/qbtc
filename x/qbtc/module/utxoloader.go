@@ -56,7 +56,7 @@ func (ul UtxoLoader) PrepareUtxoChunks(ctx sdk.Context, expected [][]byte) error
 		case err == nil:
 			return fmt.Errorf("%s is present but genesis has no utxo_chunk_hashes: "+
 				"if this genesis is an exported state, its UTXOs are in genesis.json and the snapshot file must be removed; "+
-				"for a new chain, run `qbtcd genesis set-utxo-chunk-hashes` before the genesis is published", ul.genesisFile())
+				"for a new chain, run `qbtcd genesis set-utxo-chunk-hashes --home %s` before the genesis is published", ul.genesisFile(), ul.DataDir)
 		case errors.Is(err, os.ErrNotExist):
 			return nil
 		default:
