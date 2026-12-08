@@ -47,6 +47,9 @@ func (gs GenesisState) Validate() error {
 			return fmt.Errorf("utxo_chunk_hashes[%d] is %d bytes, want %d", i, len(hash), sha256.Size)
 		}
 	}
+	if err := gs.ValidateUtxoSource(); err != nil {
+		return err
+	}
 
 	if err := gs.validateBtcAnchor(); err != nil {
 		return err
@@ -56,6 +59,19 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 
+	return nil
+}
+
+// ValidateUtxoSource checks that the genesis has its UTXOs inline or in a
+// snapshot file, not both. An exported state lists every UTXO inline: the
+// claimed ones with no entitlement left, the spent ones gone. The snapshot the
+// chain started from, loaded on top of it, would write the original rows back,
+// and each could be claimed a second time.
+func (gs GenesisState) ValidateUtxoSource() error {
+	if len(gs.Utxos) > 0 && len(gs.UtxoChunkHashes) > 0 {
+		return fmt.Errorf("genesis has %d inline utxos and %d utxo_chunk_hashes: a genesis takes its UTXOs from one or the other; "+
+			"an exported state is complete and must not be given a snapshot file", len(gs.Utxos), len(gs.UtxoChunkHashes))
+	}
 	return nil
 }
 

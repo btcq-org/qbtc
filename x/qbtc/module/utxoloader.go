@@ -46,13 +46,17 @@ func (ul UtxoLoader) chunkFile(index uint64) string {
 // utxo_chunk_hashes. Chunk files that already match, as after a replayed
 // InitChain, are kept; otherwise genesis.bin is split again. A genesis.bin
 // without hashes in genesis is an error, so a snapshot is never loaded
-// unchecked.
+// unchecked. The error tells the operator of a chain restarted from an export
+// to remove the file: giving that genesis the old snapshot's hashes instead is
+// what GenesisState.ValidateUtxoSource refuses.
 func (ul UtxoLoader) PrepareUtxoChunks(ctx sdk.Context, expected [][]byte) error {
 	if len(expected) == 0 {
 		_, err := os.Stat(ul.genesisFile())
 		switch {
 		case err == nil:
-			return fmt.Errorf("%s is present but genesis has no utxo_chunk_hashes", ul.genesisFile())
+			return fmt.Errorf("%s is present but genesis has no utxo_chunk_hashes: "+
+				"if this genesis is an exported state, its UTXOs are in genesis.json and the snapshot file must be removed; "+
+				"for a new chain, run `qbtcd genesis set-utxo-chunk-hashes --home %s` before the genesis is published", ul.genesisFile(), ul.DataDir)
 		case errors.Is(err, os.ErrNotExist):
 			return nil
 		default:
