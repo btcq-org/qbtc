@@ -67,8 +67,9 @@ func TestClaimProofDecorator_ClaimCap(t *testing.T) {
 
 // A claim is accepted only as the single message of a free claim transaction,
 // in every mode: not nested in authz MsgExec and not sent with other messages.
-// Only such a claim has its proof verified in the ante handler, so a block's
-// claim slots all hold claims that passed CheckTx with a valid proof.
+// Only such a claim has its proof verified in the ante handler, so the claims
+// a mempool admits each passed CheckTx with a valid proof, and no claim costs
+// a verification outside the ante handler.
 func TestClaimProofDecorator_ClaimMustBeTheOnlyMessage(t *testing.T) {
 	f := initFixture(t)
 	decorator := keeper.NewClaimProofDecorator(f.keeper)

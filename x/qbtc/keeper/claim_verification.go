@@ -228,9 +228,12 @@ func (c *resolvedClaim) digest() [sha256.Size]byte {
 // The decorator rejects, in every mode, a transaction that carries a claim
 // together with other messages or nested in authz MsgExec, and the message
 // handler rejects a claim this decorator did not verify, such as one in a
-// governance proposal. So every claim a block counts against
-// MaxClaimsPerBlock passed CheckTx with a valid proof for a distinct Bitcoin
-// address, and no claim costs a proof verification it does not pay for.
+// governance proposal. So a claim admitted through CheckTx is the only
+// message of its transaction and has a valid proof for a distinct Bitcoin
+// address, and every claim in a block costs at most the one verification run
+// here. A proposer can still include a claim that never passed CheckTx:
+// ProcessProposal counts it against MaxClaimsPerBlock, and FinalizeBlock runs
+// this decorator, which verifies its proof and rejects it.
 type ClaimProofDecorator struct {
 	k *Keeper
 }
