@@ -23,6 +23,9 @@ func (s *msgServer) UpdateParam(ctx context.Context, msg *types.MsgUpdateParam) 
 
 	// String-valued governance parameters (e.g. fund addresses)
 	if msg.Key == types.DevFundAddressKey || msg.Key == types.MarketingFundAddressKey {
+		if err := s.k.checkFundAddress(msg.Key, msg.StringValue); err != nil {
+			return nil, sdkerrors.ErrInvalidAddress.Wrap(err.Error())
+		}
 		if err := s.k.StringParams.Set(cacheCtx, msg.Key, msg.StringValue); err != nil {
 			return nil, err
 		}
