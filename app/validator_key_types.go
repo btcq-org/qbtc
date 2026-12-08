@@ -10,8 +10,13 @@ import (
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 
 	"cosmossdk.io/collections"
+	errorsmod "cosmossdk.io/errors"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	"github.com/cosmos/cosmos-sdk/x/authz"
+	consensustypes "github.com/cosmos/cosmos-sdk/x/consensus/types"
+	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 )
 
 // EventTypeValidatorKeyTypesRestored is emitted when a block ends with a
@@ -79,4 +84,66 @@ func restoreValidatorKeyTypes(ctx sdk.Context, store collections.Item[cmtproto.C
 		return nil, false, err
 	}
 	return rejected, true, nil
+}
+
+// validatorKeyTypesDecorator refuses a transaction that would set
+// validator.pub_key_types to anything but ["ml_dsa_65"]: a
+// cosmos.consensus.v1.MsgUpdateParams sent directly, nested in an authz
+// MsgExec, or in a governance proposal.
+//
+// endBlocker restores the list at the end of the block, which is enough for
+// CometBFT and for an update executed by governance, whose EndBlocker runs
+// after every transaction of the block. It is not enough when the consensus
+// params authority is an ordinary account (an SDK v0.55 setting that genesis
+// or governance can choose): its update is a transaction, and every later
+// transaction of the same block reads the changed list from the store. A
+// MsgCreateValidator there could add a validator with a key CometBFT then
+// refuses, which halts the chain once that validator gets voting power. A
+// proposal with such an update is also refused when it is submitted, instead
+// of passing and being undone.
+type validatorKeyTypesDecorator struct{}
+
+func (validatorKeyTypesDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
+	if err := checkValidatorKeyTypeUpdates(tx.GetMsgs()); err != nil {
+		return ctx, err
+	}
+	return next(ctx, tx, simulate)
+}
+
+// checkValidatorKeyTypeUpdates returns an error if msgs, or a message they
+// carry, sets validator.pub_key_types to anything but ["ml_dsa_65"].
+func checkValidatorKeyTypeUpdates(msgs []sdk.Msg) error {
+	for _, msg := range msgs {
+		var inner []sdk.Msg
+		switch m := msg.(type) {
+		case *consensustypes.MsgUpdateParams:
+			if m.Validator == nil || !slices.Equal(m.Validator.PubKeyTypes, []string{cmtmldsa65.KeyType}) {
+				var keyTypes []string
+				if m.Validator != nil {
+					keyTypes = m.Validator.PubKeyTypes
+				}
+				return errorsmod.Wrapf(sdkerrors.ErrInvalidRequest,
+					"validator.pub_key_types is %v; the chain accepts only [%q]", keyTypes, cmtmldsa65.KeyType)
+			}
+			continue
+		case *authz.MsgExec:
+			msgs, err := m.GetMessages()
+			if err != nil {
+				return err
+			}
+			inner = msgs
+		case *govv1.MsgSubmitProposal:
+			msgs, err := m.GetMsgs()
+			if err != nil {
+				return err
+			}
+			inner = msgs
+		default:
+			continue
+		}
+		if err := checkValidatorKeyTypeUpdates(inner); err != nil {
+			return err
+		}
+	}
+	return nil
 }
