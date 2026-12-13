@@ -203,9 +203,10 @@ func (rd *Reader) run(lastProcessed LastProcessedFunc) {
 // the next blocks that have enough confirmations. On an error the cache keeps
 // what it has and the next poll retries.
 //
-// The confirmation depth is checked only when a block is fetched. A cached
-// block stays cached, and is attested, if the node's tip later moves back
-// while the block is still on its best chain, and through polls that fail.
+// The confirmation depth is checked only when a block is fetched, against the
+// tip read once per poll. A cached block stays cached, and is attested, if the
+// node's tip later moves back while the block is still on its best chain, and
+// through polls that fail.
 // See "Cached blocks" in docs/BTC_BLOCK_INGESTION.md.
 func (rd *Reader) Poll(last uint64) error {
 	rd.pruneProcessed(last)

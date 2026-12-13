@@ -51,12 +51,12 @@ Without an anchor, no Bitcoin block is accepted. The chain applies Bitcoin mainn
 
 ## Cached blocks
 
-A validator attests every block in its reader's cache. The reader applies `confirmation_depth` once, when it fetches a block. After that, each poll drops a cached block only if the chain has processed it or the Bitcoin node reports a different hash at its height. The cache is kept in memory, so a restarted qbtcd starts with an empty one.
+A validator attests every block in its reader's cache. The reader applies `confirmation_depth` once, when it fetches a block, against the tip height it read at the start of that poll. After that, each poll drops a cached block only if the chain has processed it or the Bitcoin node reports a different hash at its height. The cache is kept in memory, so a restarted qbtcd starts with an empty one.
 
 A long-running reader can therefore attest a block that a freshly started reader would not attest yet, in two cases:
 
 - **The Bitcoin node's tip moves back.** The block was cached with enough confirmations, and the node later reports a lower tip while the block is still on its best chain. This happens when the validator's Bitcoin node is replaced by one that is less synced, or restored from an older data directory. The hash at the block's height is unchanged, so the block stays cached and is attested with fewer confirmations than configured.
-- **The hash check fails.** When the Bitcoin node does not answer the hash request for a cached height (an RPC error or a timeout), the poll stops and the cache is kept as it is, so a short outage of the Bitcoin node does not stop the validator from attesting. If a cached block has left the best chain, the validator keeps attesting it until a poll succeeds. A cached block already had `confirmation_depth` confirmations, so leaving the best chain takes a reorg at least that deep.
+- **The hash check fails.** When the Bitcoin node does not answer the hash request for a cached height (an RPC error or a timeout), the poll stops and the cache is kept as it is, so a short outage of the Bitcoin node does not stop the validator from attesting. If a cached block has left the best chain, the validator keeps attesting it until a poll succeeds. A block is cached when the tip height read at the start of its poll put it `confirmation_depth` deep, so it normally leaves the best chain only through a reorg at least that deep. The reader does not read the tip again for each block it fetches: if the node's best chain changes during a poll, or the answers come from different nodes, a block can be cached with fewer confirmations.
 
 Neither case injects a block alone. A block is injected only when validators with more than 2/3 of the power attest the same hash, and the chain still checks its proof of work and that it links to the stored tip. A block from an abandoned branch that does get injected is the deep reorg described under [Trust model](#trust-model).
 
@@ -64,7 +64,7 @@ For operators:
 
 - Point `[btc_reader]` at one fully synced Bitcoin node, not at a load balancer in front of several nodes whose tips can differ.
 - Restart qbtcd after switching to another Bitcoin node or restoring its data, so the reader rebuilds its cache against the new node.
-- `btc reader error` in the log means the last poll did not complete, and the validator is attesting from a cache it could not re-check.
+- `btc reader error` in the log means the last poll did not complete, and the error text names the request that failed. With `get hash of block`, the cache could not be re-checked and the validator attests from it as it was. `get block count` and `fetch block` fail after that check: the cache was re-checked and only new blocks are missing. With any other error the reader could not read the chain's own state and did not poll at all.
 
 ## Size
 
