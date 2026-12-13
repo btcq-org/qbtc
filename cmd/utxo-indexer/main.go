@@ -23,7 +23,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (err error) {
 	cfg, err := bitcoin.GetConfig()
 	if err != nil {
 		return err
@@ -32,7 +32,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer indexer.Stop()
+	// Stop waits for the indexing to end. An error it ended with is returned
+	// also when a signal arrived at the same moment.
+	defer func() {
+		indexer.Stop()
+		if err == nil {
+			err = indexer.Err()
+		}
+	}()
 
 	if *exportUTXO {
 		summary, err := indexer.ExportUTXO(*exportUTXOFile)
