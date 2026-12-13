@@ -2,7 +2,6 @@ package keeper
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -181,29 +180,6 @@ func totalOutputAmount(outs []*wire.TxOut) (uint64, error) {
 	return total, nil
 }
 
-// scriptPubKey describes an output script the way Bitcoin Core's getblock
-// does: the script hex, its class name, and an address only for the classes
-// Core gives one (not bare public keys or multisig, which have no address).
-func scriptPubKey(params *chaincfg.Params, pkScript []byte) *types.ScriptPubKeyResult {
-	class, addrs, _, err := txscript.ExtractPkScriptAddrs(pkScript, params)
-	result := &types.ScriptPubKeyResult{
-		Hex:  hex.EncodeToString(pkScript),
-		Type: class.String(),
-	}
-	if err != nil {
-		result.Type = txscript.NonStandardTy.String()
-		return result
-	}
-	switch class {
-	case txscript.PubKeyHashTy, txscript.ScriptHashTy, txscript.WitnessV0PubKeyHashTy,
-		txscript.WitnessV0ScriptHashTy, txscript.WitnessV1TaprootTy:
-		if len(addrs) == 1 {
-			result.Address = addrs[0].EncodeAddress()
-		}
-	}
-	return result
-}
-
 // processTransaction spends the transaction's inputs and creates its outputs.
 // It returns the transaction's fee and the entitlement the transaction gave
 // up by paying it, which the block's coinbase receives.
@@ -330,7 +306,7 @@ func (s *msgServer) hasUtxoSendToItself(ctx sdk.Context, params *chaincfg.Params
 		if out.Value == 0 {
 			continue
 		}
-		destAddress = append(destAddress, scriptPubKey(params, out.PkScript).Address)
+		destAddress = append(destAddress, types.DescribeScriptPubKey(params, out.PkScript).Address)
 	}
 
 	for _, dest := range destAddress {
@@ -434,7 +410,7 @@ func (s *msgServer) processVOuts(ctx sdk.Context,
 			Vout:           uint32(n),
 			Amount:         amount,
 			EntitledAmount: entitleAmount,
-			ScriptPubKey:   scriptPubKey(params, out.PkScript),
+			ScriptPubKey:   types.DescribeScriptPubKey(params, out.PkScript),
 			BlockHeight:    blockHeight,
 		}
 		if err := s.setNewUTXO(ctx, utxo); err != nil {
@@ -501,7 +477,7 @@ func (s *msgServer) processCoinbaseVOuts(ctx sdk.Context,
 			Vout:           uint32(n),
 			Amount:         amount,
 			EntitledAmount: entitleAmount,
-			ScriptPubKey:   scriptPubKey(params, out.PkScript),
+			ScriptPubKey:   types.DescribeScriptPubKey(params, out.PkScript),
 			BlockHeight:    blockHeight,
 		}
 		if err := s.setNewUTXO(ctx, utxo); err != nil {
