@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,26 +17,26 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
-	"github.com/syndtr/goleveldb/leveldb"
 )
+
+// ErrUnexpectedBlock is returned when the node answers a request for one block
+// with the data of another.
+var ErrUnexpectedBlock = errors.New("the bitcoin node returned a different block than requested")
 
 type BtcClient struct {
 	cfg    Config
-	db     *leveldb.DB
 	client *rpc.Client
 	logger zerolog.Logger
 }
 
-// NewBtcClient connects to a Bitcoin node. db stores the start height of the
-// utxo indexer and may be nil for callers that do not use it.
-func NewBtcClient(cfg Config, db *leveldb.DB) (*BtcClient, error) {
+// NewBtcClient connects to a Bitcoin node.
+func NewBtcClient(cfg Config) (*BtcClient, error) {
 	client, err := newClient(cfg.Host, cfg.Port, cfg.RPCUser, cfg.Password, cfg.Timeout)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create rpc client: %w", err)
 	}
 	return &BtcClient{
 		cfg:    cfg,
-		db:     db,
 		client: client,
 		logger: log.With().Str("module", "BtcClient").Logger(),
 	}, nil
@@ -70,51 +69,6 @@ func newClient(host string, port int64, user, password string, timeout time.Dura
 
 	return c, nil
 }
-func (c *BtcClient) GetStartBlockHeight() (int64, error) {
-	if c.db == nil {
-		return 0, errors.New("no local database")
-	}
-	value, err := c.db.Get([]byte("start_block_height"), nil)
-	if err != nil {
-		if errors.Is(err, leveldb.ErrNotFound) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("failed to get start block height: %w", err)
-	}
-	height, err := strconv.ParseInt(string(value), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("failed to parse start block height: %w", err)
-	}
-	return height, nil
-}
-
-// setStartBlockHeight saves an int64 to LevelDB under the key "start_block_height".
-// It stores the value as a decimal string (e.g. "12345").
-func (c *BtcClient) SetStartBlockHeight(height int64) error {
-	if c.db == nil {
-		return errors.New("no local database")
-	}
-	b := []byte(fmt.Sprintf("%d", height))
-	if err := c.db.Put([]byte("start_block_height"), b, nil); err != nil {
-		return fmt.Errorf("failed to set start block height: %w", err)
-	}
-	return nil
-}
-func (c *BtcClient) ShouldBackoff(err error) bool {
-	var rpcError *btcjson.RPCError
-	ok := errors.As(err, &rpcError)
-	if strings.Contains(err.Error(), "Block not available") || strings.Contains(err.Error(), "Block height out of range") {
-		return true
-	}
-	return ok && (rpcError.Code == btcjson.ErrRPCBlockNotFound || strings.Contains(rpcError.Message, "Block not available"))
-}
-
-// GetBlockVerboseTxs returns information about the block with verbosity 2.
-func (c *BtcClient) GetBlockVerboseTxs(hash string) (*btcjson.GetBlockVerboseTxResult, error) {
-	var block btcjson.GetBlockVerboseTxResult
-	err := c.client.Call(&block, "getblock", hash, 2)
-	return &block, extractBTCError(err)
-}
 
 // GetBlockHeaderAt returns the header of the best-chain block at height.
 func (c *BtcClient) GetBlockHeaderAt(height int64) (*wire.BlockHeader, error) {
@@ -135,7 +89,7 @@ func (c *BtcClient) GetBlockHeaderAt(height int64) (*wire.BlockHeader, error) {
 		return nil, fmt.Errorf("decode header %s: %w", hash, err)
 	}
 	if got := header.BlockHash().String(); got != hash {
-		return nil, fmt.Errorf("node returned header %s for %s", got, hash)
+		return nil, fmt.Errorf("%w: header %s for %s", ErrUnexpectedBlock, got, hash)
 	}
 	return &header, nil
 }
@@ -155,7 +109,7 @@ func (c *BtcClient) GetBlock(hash string) (*wire.MsgBlock, error) {
 		return nil, fmt.Errorf("decode block %s: %w", hash, err)
 	}
 	if got := block.BlockHash().String(); got != hash {
-		return nil, fmt.Errorf("node returned block %s for %s", got, hash)
+		return nil, fmt.Errorf("%w: block %s for %s", ErrUnexpectedBlock, got, hash)
 	}
 	return &block, nil
 }

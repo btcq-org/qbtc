@@ -567,7 +567,7 @@ func fetchBtcAnchor(args initArgs) (*btcAnchor, error) {
 		Port:     args.bitcoinRPCPort,
 		RPCUser:  args.bitcoinRPCUser,
 		Password: args.bitcoinRPCPassword,
-	}, nil)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bitcoin client: %w", err)
 	}
