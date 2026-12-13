@@ -4,7 +4,7 @@ How qbtc learns about Bitcoin blocks, what the chain checks, and what it trusts 
 
 ## Flow
 
-1. Each validator's qbtcd runs a Bitcoin reader (`x/qbtc/btcreader`, enabled by `[btc_reader] enable = true` in `app.toml`). It reads the last processed Bitcoin height from committed state and fetches the following blocks from its own Bitcoin node with `getblock <hash> 0`, once they have `confirmation_depth` confirmations (default 6, the block itself counts as one). It checks each block locally (block hash, merkle root), builds a `BtcBlockCommit` (the 80-byte header and every transaction in block order, each in Bitcoin's serialization **without witness data**) and caches up to `max_cached_blocks`. Cached heights that are processed, or whose hash changed on the node, are dropped. Only the reader calls the Bitcoin node; consensus code reads the cache.
+1. Each validator's qbtcd runs a Bitcoin reader (`x/qbtc/btcreader`, enabled by `[btc_reader] enable = true` in `app.toml`). It reads the last processed Bitcoin height from committed state and fetches the following blocks from its own Bitcoin node with `getblock <hash> 0`, once they have `confirmation_depth` confirmations (default 6, the block itself counts as one). It checks each block locally (block hash, merkle root), builds a `BtcBlockCommit` (the 80-byte header and every transaction in block order, each in Bitcoin's serialization **without witness data**) and caches up to `max_cached_blocks`. Cached heights that are processed, or whose hash changed on the node, are dropped. The confirmation depth is checked when a block is fetched and not again while it stays in the cache (see [Cached blocks](#cached-blocks)). Only the reader calls the Bitcoin node; consensus code reads the cache.
 2. In `ExtendVote`, a validator lists its cached blocks, consecutive from the next unprocessed height and at most 16 (`MaxBtcBlockVotes`), as `(height, hash, sha256(uncompressed commit))`. `VerifyVoteExtension` checks the format only (at most 2048 bytes, at most 16 votes, no repeated height, a 32-byte commit hash, a 64-character lowercase hex hash) and never depends on the local Bitcoin node.
 3. In `PrepareProposal`, the proposer tallies the previous height's extended commit. For consecutive heights from the next unprocessed one, it includes a block when validators with more than 2/3 of the commit's power voted for one `(hash, commit hash)` and the proposer holds a matching commit. It stops at the first height that fails, after 8 blocks (`MaxBtcBlocksPerMsg`), or when the next block would exceed half of `MaxTxBytes`. Validators attest twice as many heights as one block processes because an extension is built on the state before the block it votes on: with fewer, the proposer after a block that processed 8 would find no attested heights past them, and only every other block would carry Bitcoin blocks.
 4. The proposer injects one `MsgBtcBlock` carrying all the included blocks and the marshaled `ExtendedCommitInfo` once. Only the injection path can submit it (`types.BtcBlockSignerAddress`). With no qualifying block, nothing is injected.
@@ -48,6 +48,23 @@ Without an anchor, no Bitcoin block is accepted. The chain applies Bitcoin mainn
 - There is no reorg handling. A processed block is final. If Bitcoin reorgs deeper than `confirmation_depth`, the next block does not link to the stored tip and ingestion stops until the chain is rolled back by an upgrade. Six confirmations make this very unlikely.
 - A single Bitcoin block larger than half of qbtc's block space cannot be injected, which stops ingestion at that block (#164).
 - After a validator rotates its consensus key (`MsgRotateConsPubKey`), the extended commit of the first block still names the old consensus address, which the staking keeper no longer resolves, so the proposer injects nothing for that one block. Ingestion resumes at the next block.
+
+## Cached blocks
+
+A validator attests every block in its reader's cache. The reader applies `confirmation_depth` once, when it fetches a block. After that, each poll drops a cached block only if the chain has processed it or the Bitcoin node reports a different hash at its height. The cache is kept in memory, so a restarted qbtcd starts with an empty one.
+
+A long-running reader can therefore attest a block that a freshly started reader would not attest yet, in two cases:
+
+- **The Bitcoin node's tip moves back.** The block was cached with enough confirmations, and the node later reports a lower tip while the block is still on its best chain. This happens when the validator's Bitcoin node is replaced by one that is less synced, or restored from an older data directory. The hash at the block's height is unchanged, so the block stays cached and is attested with fewer confirmations than configured.
+- **The hash check fails.** When the Bitcoin node does not answer the hash request for a cached height (an RPC error or a timeout), the poll stops and the cache is kept as it is, so a short outage of the Bitcoin node does not stop the validator from attesting. If a cached block has left the best chain, the validator keeps attesting it until a poll succeeds. A cached block already had `confirmation_depth` confirmations, so leaving the best chain takes a reorg at least that deep.
+
+Neither case injects a block alone. A block is injected only when validators with more than 2/3 of the power attest the same hash, and the chain still checks its proof of work and that it links to the stored tip. A block from an abandoned branch that does get injected is the deep reorg described under [Trust model](#trust-model).
+
+For operators:
+
+- Point `[btc_reader]` at one fully synced Bitcoin node, not at a load balancer in front of several nodes whose tips can differ.
+- Restart qbtcd after switching to another Bitcoin node or restoring its data, so the reader rebuilds its cache against the new node.
+- `btc reader error` in the log means the last poll did not complete, and the validator is attesting from a cache it could not re-check.
 
 ## Size
 
