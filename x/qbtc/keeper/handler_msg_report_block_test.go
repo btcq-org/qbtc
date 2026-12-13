@@ -157,6 +157,100 @@ func TestSetMsgReportBlock_MemoClaim(t *testing.T) {
 	require.Equal(t, sdkmath.NewInt(amount-fee).String(), minted.String())
 }
 
+// A memo claim settles with its own transaction, so spending the claimed output
+// later in the same Bitcoin block changes nothing: the memo's address is paid
+// and the spender inherits no entitlement, exactly as when the spend confirms
+// in the next block.
+//
+// The owner claims to their qbtc address in the parent, then pays the claimed
+// output to someone else, who sends it to themselves with their own claim memo.
+func TestSetMsgReportBlock_MemoClaimSpentInItsBlock(t *testing.T) {
+	const (
+		inputTxid = "dbdd7837a8f7e113f6038b6cf659600538c53b7a742e2b9b1f22de3039e912ba"
+		amount    = 100_000
+		fee       = 1_000
+		subsidy   = 625_000_000
+	)
+	payeePkHash := bytes.Repeat([]byte{0x99}, 20)
+
+	for _, sameBlock := range []bool{true, false} {
+		t.Run(fmt.Sprintf("same block %v", sameBlock), func(st *testing.T) {
+			f := initFixture(st)
+			require.NoError(st, f.keeper.ConstOverrides.Set(f.ctx, constants.MemoClaimDisabled.String(), 0))
+			credited := map[string]sdkmath.Int{}
+			f.bankKeeper.EXPECT().MintCoins(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, _ string, recipient sdk.AccAddress, coins sdk.Coins) error {
+					paid, ok := credited[recipient.String()]
+					if !ok {
+						paid = sdkmath.ZeroInt()
+					}
+					credited[recipient.String()] = paid.Add(coins.AmountOf(sdk.DefaultBondDenom))
+					return nil
+				}).AnyTimes()
+			c := newRegtestChain(st, f, 800000)
+			require.Equal(st, int64(subsidy), blockchain.CalcBlockSubsidy(int32(c.height+1), c.params))
+			setTestUtxo(st, f, c.params, inputTxid, 0, amount, amount)
+			ownerQbtcAddr, err := f.GetRandomQbtcAddress()
+			require.NoError(st, err)
+			payeeQbtcAddr, err := f.GetRandomQbtcAddress()
+			require.NoError(st, err)
+
+			parent := spendTx([]wire.OutPoint{outpoint(st, inputTxid, 0)}, p2pkhOut(st, amount-fee), claimMemoOut(st, ownerQbtcAddr))
+			payment := spendTx([]wire.OutPoint{outpoint(st, parent.TxHash().String(), 0)}, p2pkhOutTo(st, payeePkHash, amount-2*fee))
+			payeeClaim := spendTx([]wire.OutPoint{outpoint(st, payment.TxHash().String(), 0)},
+				p2pkhOutTo(st, payeePkHash, amount-3*fee), claimMemoOut(st, payeeQbtcAddr))
+
+			// Only the parent's fee is paid with unclaimed coins, so only it
+			// moves entitlement to a coinbase.
+			var coinbases []*wire.MsgTx
+			var coinbaseEntitled []uint64
+			if sameBlock {
+				cb := c.coinbase(subsidy + 3*fee)
+				c.mustSubmit(c.nextBlock(cb, parent, payment, payeeClaim))
+				coinbases, coinbaseEntitled = []*wire.MsgTx{cb}, []uint64{subsidy + fee}
+			} else {
+				first := c.coinbase(subsidy + fee)
+				c.mustSubmit(c.nextBlock(first, parent))
+				second := c.coinbase(subsidy + 2*fee)
+				c.mustSubmit(c.nextBlock(second, payment, payeeClaim))
+				coinbases, coinbaseEntitled = []*wire.MsgTx{first, second}, []uint64{subsidy + fee, subsidy}
+			}
+
+			require.Equal(st, map[string]sdkmath.Int{ownerQbtcAddr: sdkmath.NewInt(amount - fee)}, credited)
+			require.Equal(st, uint64(0), getTestEntitlement(st, f, payeeClaim.TxHash().String(), 0))
+			for n, cb := range coinbases {
+				require.Equal(st, coinbaseEntitled[n], getTestEntitlement(st, f, cb.TxHash().String(), 0), "coinbase %d", n)
+			}
+		})
+	}
+}
+
+// A memo claim that cannot be paid leaves the entitlement on its output, and
+// the block is still accepted. A later spend in the block carries it on.
+func TestSetMsgReportBlock_FailedMemoClaimKeepsEntitlement(t *testing.T) {
+	const (
+		inputTxid = "dbdd7837a8f7e113f6038b6cf659600538c53b7a742e2b9b1f22de3039e912ba"
+		amount    = 100_000
+		fee       = 1_000
+	)
+	f := initFixture(t)
+	require.NoError(t, f.keeper.ConstOverrides.Set(f.ctx, constants.MemoClaimDisabled.String(), 0))
+	f.bankKeeper.EXPECT().MintCoins(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(fmt.Errorf("the recipient cannot receive funds")).AnyTimes()
+	c := newRegtestChain(t, f, 800000)
+	setTestUtxo(t, f, c.params, inputTxid, 0, amount, amount)
+	memoAddr, err := f.GetRandomQbtcAddress()
+	require.NoError(t, err)
+
+	claim := spendTx([]wire.OutPoint{outpoint(t, inputTxid, 0)}, p2pkhOut(t, amount-fee), claimMemoOut(t, memoAddr))
+	spend := spendTx([]wire.OutPoint{outpoint(t, claim.TxHash().String(), 0)}, p2pkhOut(t, amount-2*fee))
+	c.mustSubmit(c.nextBlock(c.coinbase(), claim, spend))
+
+	require.Equal(t, uint64(amount-2*fee), getTestEntitlement(t, f, spend.TxHash().String(), 0))
+}
+
 // With MemoClaimDisabled set, a claim memo self-send mints nothing and is
 // processed like any other transaction, so its output keeps its entitlement.
 // Once the switch is cleared, the next memo claim mints again.

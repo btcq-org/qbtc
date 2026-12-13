@@ -103,7 +103,6 @@ func (s *msgServer) processBtcBlock(ctx sdk.Context, block *types.BtcBlock) erro
 	// other transaction: its outputs keep their entitlement, which can still be
 	// claimed with a proof.
 	memoClaimsEnabled := s.k.GetConfig(ctx, constants.MemoClaimDisabled) <= 0
-	claimTxs := make([]int, 0)
 	totalFee := uint64(0)
 	// The entitlement the block's transactions gave up by paying their fees.
 	// It moves to the coinbase.
@@ -114,9 +113,7 @@ func (s *msgServer) processBtcBlock(ctx sdk.Context, block *types.BtcBlock) erro
 		tx, txid := txs[i], txids[i].String()
 		// check if it is a claim transaction , need to check it before the transaction is processed
 		// because utxo that has been spent will be removed from the store, so we can't check it after processing the transaction
-		if memoClaimsEnabled && s.isClaimTx(ctx, params, tx) {
-			claimTxs = append(claimTxs, i)
-		}
+		isClaim := memoClaimsEnabled && s.isClaimTx(ctx, params, tx)
 		fee, claimableFee, err := s.processTransaction(ctx, params, tx, txid, block.Height)
 		if err != nil {
 			ctx.Logger().Error("failed to process transaction", "txid", txid, "error", err)
@@ -124,18 +121,20 @@ func (s *msgServer) processBtcBlock(ctx sdk.Context, block *types.BtcBlock) erro
 		}
 		totalFee = saturatingAdd(totalFee, fee)
 		totalClaimableFee = saturatingAdd(totalClaimableFee, claimableFee)
+		// A memo claim settles with its own transaction, before any later
+		// transaction of the block. A later transaction that spends the claimed
+		// output then inherits no entitlement, as it would in a later block.
+		if isClaim {
+			if err := s.processClaimTx(ctx, tx, txid); err != nil {
+				// if we failed to process claim tx, just log the error and continue
+				ctx.Logger().Error("failed to process claim transaction", "txid", txid, "error", err)
+			}
+		}
 	}
 	coinbaseTxid := txids[0].String()
 	if err := s.processCoinbaseVOuts(ctx, params, txs[0].TxOut, coinbaseTxid, totalClaimableFee, block.Height); err != nil {
 		ctx.Logger().Error("failed to process coinbase transaction", "txid", coinbaseTxid, "error", err)
 		return sdkerror.ErrUnknownRequest.Wrapf("failed to process coinbase transaction %s: %v", coinbaseTxid, err)
-	}
-	for _, i := range claimTxs {
-		if err := s.processClaimTx(ctx, txs[i], txids[i].String()); err != nil {
-			// if we failed to process claim tx, just log the error and continue
-			ctx.Logger().Error("failed to process claim transaction", "txid", txids[i].String(), "error", err)
-			continue
-		}
 	}
 
 	// store last block processed height and the new tip

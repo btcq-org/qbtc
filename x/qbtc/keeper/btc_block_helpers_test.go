@@ -40,8 +40,14 @@ func testAddress(t *testing.T, params *chaincfg.Params) string {
 // p2pkhOut is an output of sats to testPkHash.
 func p2pkhOut(t *testing.T, sats int64) *wire.TxOut {
 	t.Helper()
+	return p2pkhOutTo(t, testPkHash, sats)
+}
+
+// p2pkhOutTo is an output of sats to pkHash.
+func p2pkhOutTo(t *testing.T, pkHash []byte, sats int64) *wire.TxOut {
+	t.Helper()
 	script, err := txscript.NewScriptBuilder().AddOp(txscript.OP_DUP).AddOp(txscript.OP_HASH160).
-		AddData(testPkHash).AddOp(txscript.OP_EQUALVERIFY).AddOp(txscript.OP_CHECKSIG).Script()
+		AddData(pkHash).AddOp(txscript.OP_EQUALVERIFY).AddOp(txscript.OP_CHECKSIG).Script()
 	require.NoError(t, err)
 	return wire.NewTxOut(sats, script)
 }
