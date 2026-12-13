@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,9 @@ type fakeNode struct {
 	blocks map[string]*wire.MsgBlock
 	// answers replaces what GetBlock returns for a hash.
 	answers map[string]*wire.MsgBlock
+	// staleTip, when set, is what GetBlockCount returns: a tip height the
+	// node read before its best chain changed.
+	staleTip *int64
 }
 
 func newFakeNode() *fakeNode {
@@ -46,7 +50,24 @@ func newFakeNode() *fakeNode {
 func (n *fakeNode) GetBlockCount() (int64, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.staleTip != nil {
+		return *n.staleTip, nil
+	}
 	return int64(len(n.best) - 1), nil
+}
+
+func (n *fakeNode) GetBlockConfirmations(hash string) (int64, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, ok := n.blocks[hash]; !ok {
+		return 0, errors.New("Block not found")
+	}
+	for height, block := range n.best {
+		if block.BlockHash().String() == hash {
+			return int64(len(n.best) - height), nil
+		}
+	}
+	return -1, nil
 }
 
 func (n *fakeNode) GetBlockHash(height int64) (string, error) {
@@ -258,6 +279,18 @@ func indexedKeys(t *testing.T, indexer *Indexer) []string {
 	}
 	require.NoError(t, it.Error())
 	return keys
+}
+
+// fileNames returns the names of the files in dir, sorted.
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	names := make([]string, len(entries))
+	for n, entry := range entries {
+		names[n] = entry.Name()
+	}
+	return names
 }
 
 func keyOf(tx *wire.MsgTx, vout uint32) string {

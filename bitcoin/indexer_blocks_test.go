@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -103,8 +104,28 @@ func TestIndexer_BuildsTheUtxoSet(t *testing.T) {
 		TotalAmount:     total,
 		SpendableAmount: total - burned,
 	}, summary)
-	_, err = os.Stat(out + ".tmp")
-	require.ErrorIs(t, err, os.ErrNotExist)
+	require.Equal(t, []string{"genesis.bin"}, fileNames(t, filepath.Dir(out)))
+	info, err := os.Stat(out)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o644), info.Mode().Perm())
+}
+
+// The export writes to a file of its own and leaves a file that happens to
+// have a temporary-looking name alone.
+func TestIndexer_ExportLeavesOtherFilesAlone(t *testing.T) {
+	node := newFakeNode()
+	node.mine(t)
+	indexer := newTestIndexer(t, Config{ConfirmationDepth: 1, StopHeight: 1}, node)
+	require.NoError(t, indexer.run())
+
+	out := filepath.Join(t.TempDir(), "genesis.bin")
+	require.NoError(t, os.WriteFile(out+".tmp", []byte("not ours"), 0o600))
+	_, err := indexer.ExportUTXO(out)
+	require.NoError(t, err)
+	require.Equal(t, []string{"genesis.bin", "genesis.bin.tmp"}, fileNames(t, filepath.Dir(out)))
+	kept, err := os.ReadFile(out + ".tmp")
+	require.NoError(t, err)
+	require.Equal(t, "not ours", string(kept))
 }
 
 // A block is indexed only once it has ConfirmationDepth confirmations.
@@ -135,6 +156,44 @@ func TestIndexer_WaitsForConfirmations(t *testing.T) {
 	block, _, err = indexer.nextBlock(6)
 	require.NoError(t, err)
 	require.NotNil(t, block)
+
+	// A depth near the largest integer does not wrap around.
+	indexer.cfg.ConfirmationDepth = math.MaxInt64
+	block, _, err = indexer.nextBlock(5)
+	require.NoError(t, err)
+	require.Nil(t, block)
+}
+
+// The confirmations that count are those of the block that is fetched. Here
+// the node reported tip 6 and its best chain then changed to one that ends at
+// height 1, so the block at height 1 has one confirmation.
+func TestIndexer_CountsConfirmationsOfTheFetchedBlock(t *testing.T) {
+	node := newFakeNode()
+	node.mine(t)
+	node.staleTip = new(int64(6))
+	indexer := newTestIndexer(t, Config{ConfirmationDepth: 6}, node)
+
+	block, _, err := indexer.nextBlock(1)
+	require.NoError(t, err)
+	require.Nil(t, block)
+
+	node.staleTip = nil
+	for range 5 {
+		node.mine(t)
+	}
+	block, _, err = indexer.nextBlock(1)
+	require.NoError(t, err)
+	require.NotNil(t, block)
+}
+
+// An indexer runs one worker.
+func TestIndexer_StartsOnce(t *testing.T) {
+	indexer := newTestIndexer(t, Config{ConfirmationDepth: 1}, newFakeNode())
+	require.NoError(t, indexer.Start())
+	require.ErrorContains(t, indexer.Start(), "already started")
+	indexer.stopOnce.Do(func() { close(indexer.stop) })
+	<-indexer.Done()
+	require.NoError(t, indexer.Err())
 }
 
 // A reorg of the tip never reaches the index: with block A at height 1
@@ -185,7 +244,7 @@ func TestIndexer_ChainChangeBelowTheIndexIsRefused(t *testing.T) {
 	node.reorgTo(0, replacement, next)
 	indexer.cfg.StopHeight = 2
 	require.ErrorIs(t, indexer.run(), ErrChainChanged)
-	require.Equal(t, indexCursor{Height: 1, Hash: orphan.BlockHash().String()}, mustCursor(t, indexer))
+	require.Equal(t, indexCursor{Network: "regtest", Height: 1, Hash: orphan.BlockHash().String()}, mustCursor(t, indexer))
 	require.Equal(t, []string{keyOf(orphan.Transactions[0], 0)}, indexedKeys(t, indexer))
 }
 
@@ -333,13 +392,31 @@ func TestIndexer_StopBlock(t *testing.T) {
 	t.Run("the index stops at the stop height", func(t *testing.T) {
 		indexer := newTestIndexer(t, Config{ConfirmationDepth: 1, StopHeight: 2, StopHash: block2.BlockHash().String()}, node)
 		require.NoError(t, indexer.run())
-		require.Equal(t, indexCursor{Height: 2, Hash: block2.BlockHash().String()}, mustCursor(t, indexer))
+		require.Equal(t, indexCursor{Network: "regtest", Height: 2, Hash: block2.BlockHash().String()}, mustCursor(t, indexer))
 		_, err := indexer.ExportUTXO(out)
 		require.NoError(t, err)
 	})
-	t.Run("another block at the stop height", func(t *testing.T) {
+	t.Run("another block at the stop height is not indexed", func(t *testing.T) {
+		expected := mineBlock(t, node.best[1], 2, "expected")
+		cfg := Config{ConfirmationDepth: 1, StopHeight: 2, StopHash: expected.BlockHash().String()}
+		indexer := newTestIndexer(t, cfg, node)
+		require.ErrorContains(t, indexer.run(), "stop_hash is "+cfg.StopHash)
+		require.Equal(t, int64(1), mustCursor(t, indexer).Height)
+		_, err := indexer.ExportUTXO(filepath.Join(t.TempDir(), "genesis.bin"))
+		require.ErrorContains(t, err, "the index ends at block 1, not at stop_height 2")
+
+		// The index continues on a node that has the expected block.
+		onExpected := newFakeNode()
+		onExpected.reorgTo(0, node.best[1], expected)
+		indexer.source = onExpected
+		require.NoError(t, indexer.run())
+		require.Equal(t, indexCursor{Network: "regtest", Height: 2, Hash: cfg.StopHash}, mustCursor(t, indexer))
+	})
+	t.Run("an index that ends at another block", func(t *testing.T) {
 		other := mineBlock(t, node.best[1], 2, "other").BlockHash().String()
-		indexer := newTestIndexer(t, Config{ConfirmationDepth: 1, StopHeight: 2, StopHash: other}, node)
+		indexer := newTestIndexer(t, Config{ConfirmationDepth: 1, StopHeight: 2}, node)
+		require.NoError(t, indexer.run())
+		indexer.cfg.StopHash = other
 		require.ErrorContains(t, indexer.run(), "stop_hash is "+other)
 		_, err := indexer.ExportUTXO(filepath.Join(t.TempDir(), "genesis.bin"))
 		require.ErrorContains(t, err, "stop_hash is "+other)
@@ -372,10 +449,31 @@ func TestIndexer_ExportRefusesUnreadableRow(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "genesis.bin")
 	_, err := indexer.ExportUTXO(out)
 	require.ErrorContains(t, err, "failed to decode the row at utxo/ff-0")
-	for _, path := range []string{out, out + ".tmp"} {
-		_, err = os.Stat(path)
-		require.ErrorIs(t, err, os.ErrNotExist)
-	}
+	require.Empty(t, fileNames(t, filepath.Dir(out)))
+}
+
+// An index holds one network's addresses, so it cannot be continued or
+// exported with another network configured.
+func TestIndexer_RefusesIndexOfAnotherNetwork(t *testing.T) {
+	db, err := leveldb.Open(storage.NewMemStorage(), nil)
+	require.NoError(t, err)
+	defer db.Close()
+	node := newFakeNode()
+	node.mine(t)
+	indexer := newTestIndexerOn(t, Config{ConfirmationDepth: 1, StopHeight: 1}, node, db)
+	require.NoError(t, indexer.run())
+
+	_, err = newIndexer(Config{Network: "mainnet"}, node, db)
+	require.ErrorContains(t, err, `the index was built for network "regtest", the configured network is "mainnet"`)
+	_, err = newIndexer(Config{Network: "regtest"}, node, db)
+	require.NoError(t, err)
+}
+
+// Without a directory the index would be kept in memory and lost between the
+// indexing run and the export.
+func TestNewIndexer_NeedsLocalDBPath(t *testing.T) {
+	_, err := NewIndexer(Config{})
+	require.ErrorContains(t, err, "local_db_path is not set")
 }
 
 // A database of the indexer that did not verify blocks cannot be continued.

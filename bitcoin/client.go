@@ -114,6 +114,23 @@ func (c *BtcClient) GetBlock(hash string) (*wire.MsgBlock, error) {
 	return &block, nil
 }
 
+// GetBlockConfirmations returns the number of confirmations the node counts
+// for the block with the given hash, the block itself included. It is -1 when
+// the block is not on the node's best chain.
+func (c *BtcClient) GetBlockConfirmations(hash string) (int64, error) {
+	var header struct {
+		Hash          string `json:"hash"`
+		Confirmations int64  `json:"confirmations"`
+	}
+	if err := c.client.Call(&header, "getblockheader", hash, true); err != nil {
+		return 0, extractBTCError(err)
+	}
+	if header.Hash != hash {
+		return 0, fmt.Errorf("%w: header %s for %s", ErrUnexpectedBlock, header.Hash, hash)
+	}
+	return header.Confirmations, nil
+}
+
 // GetBlockCount returns the height of the node's best chain tip.
 func (c *BtcClient) GetBlockCount() (int64, error) {
 	var count int64

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
@@ -54,27 +56,35 @@ type BlockSource interface {
 	GetBlockCount() (int64, error)
 	// GetBlockHash returns the hash of the best-chain block at height.
 	GetBlockHash(height int64) (string, error)
+	// GetBlockConfirmations returns the number of confirmations of the block
+	// with the given hash, the block itself included, or -1 when the block is
+	// not on the best chain.
+	GetBlockConfirmations(hash string) (int64, error)
 	// GetBlock returns the block with the given hash, decoded from its raw
 	// serialization.
 	GetBlock(hash string) (*wire.MsgBlock, error)
 }
 
-// indexCursor is the last block the index holds. Before the first block it is
-// height 0 with the hash of the network's genesis block, whose coinbase is
-// not spendable and is not indexed.
+// indexCursor is the last block the index holds, and the Bitcoin network the
+// index was built for. Before the first block it is height 0 with the hash of
+// the network's genesis block, whose coinbase is not spendable and is not
+// indexed.
 type indexCursor struct {
-	Height int64  `json:"height"`
-	Hash   string `json:"hash"`
+	Network string `json:"network"`
+	Height  int64  `json:"height"`
+	Hash    string `json:"hash"`
 }
 
 // Indexer builds the set of unspent Bitcoin outputs at a block height, the
 // genesis UTXO snapshot. It reads raw blocks in height order and checks each
 // one before it applies it:
 //
-//   - the block hashes to the hash the node gave for its height, and that hash
-//     meets the proof-of-work target in the header;
+//   - the node counts ConfirmationDepth confirmations for the block's hash;
+//   - the block hashes to that hash, and the hash meets the proof-of-work
+//     target in the header;
 //   - it builds on the block indexed before it;
-//   - its transactions are the ones the header's merkle root commits to.
+//   - its transactions are the ones the header's merkle root commits to;
+//   - at the stop height, its hash is Config.StopHash.
 //
 // Transaction ids, amounts and scripts are derived from the block's bytes. A
 // block's changes and the cursor are written in one batch, so the index always
@@ -98,6 +108,7 @@ type Indexer struct {
 	// retry is the wait between attempts; tests shorten it.
 	retry time.Duration
 
+	started  atomic.Bool
 	wg       sync.WaitGroup
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -109,6 +120,9 @@ type Indexer struct {
 func NewIndexer(cfg Config) (*Indexer, error) {
 	if err := cfg.validateIndexer(); err != nil {
 		return nil, err
+	}
+	if cfg.LocalDBPath == "" {
+		return nil, errors.New("local_db_path is not set: the index needs a directory that is kept between the indexing run and the export")
 	}
 	db, err := NewLevelDB(cfg.LocalDBPath, true)
 	if err != nil {
@@ -138,9 +152,9 @@ func newIndexer(cfg Config, source BlockSource, db *leveldb.DB) (*Indexer, error
 		return nil, fmt.Errorf("failed to read the local database: %w", err)
 	}
 	if legacy {
-		return nil, errors.New("the local database was built by an earlier utxo-indexer, which did not verify the blocks it read: start again with an empty local_db_path")
+		return nil, errors.New("the local database was built by an earlier utxo-indexer, which did not verify the blocks it read: start again with a new, empty directory as local_db_path")
 	}
-	return &Indexer{
+	indexer := &Indexer{
 		cfg:    cfg,
 		params: params,
 		source: source,
@@ -150,15 +164,23 @@ func newIndexer(cfg Config, source BlockSource, db *leveldb.DB) (*Indexer, error
 		retry:  retryInterval,
 		stop:   make(chan struct{}),
 		done:   make(chan struct{}),
-	}, nil
+	}
+	// refuses an index that was built for another network
+	if _, err := indexer.cursor(); err != nil {
+		return nil, err
+	}
+	return indexer, nil
 }
 
 // Start indexes blocks in the background from where the index left off. Done
-// is closed when it ends, and Err then tells why.
+// is closed when it ends, and Err then tells why. An indexer starts once.
 func (i *Indexer) Start() error {
 	cursor, err := i.cursor()
 	if err != nil {
 		return err
+	}
+	if !i.started.CompareAndSwap(false, true) {
+		return errors.New("the indexer was already started")
 	}
 	i.logger.Info().Int64("height", cursor.Height).Str("hash", cursor.Hash).Msg("indexer continues after block")
 	i.wg.Add(1)
@@ -270,14 +292,15 @@ func (i *Indexer) wait() bool {
 }
 
 // nextBlock reads the block at height from the node. It returns a nil block
-// while that height does not have enough confirmations.
+// while that block does not have enough confirmations.
 func (i *Indexer) nextBlock(height int64) (*wire.MsgBlock, chainhash.Hash, error) {
+	depth := i.cfg.confirmationDepth()
 	tip, err := i.source.GetBlockCount()
 	if err != nil {
 		return nil, chainhash.Hash{}, fmt.Errorf("get block count: %w", err)
 	}
 	// the block itself counts as one confirmation
-	if tip+1 < height+i.cfg.confirmationDepth() {
+	if tip < height || tip-height < depth-1 {
 		return nil, chainhash.Hash{}, nil
 	}
 	hashStr, err := i.source.GetBlockHash(height)
@@ -288,6 +311,16 @@ func (i *Indexer) nextBlock(height int64) (*wire.MsgBlock, chainhash.Hash, error
 	if err != nil {
 		return nil, chainhash.Hash{}, fmt.Errorf("the node gave an invalid block hash %q: %w", hashStr, err)
 	}
+	// The tip above was read before the hash, and the best chain can change
+	// between the two requests. The node counts the confirmations of this
+	// hash in one answer.
+	confirmations, err := i.source.GetBlockConfirmations(hashStr)
+	if err != nil {
+		return nil, chainhash.Hash{}, fmt.Errorf("get confirmations of block %s: %w", hashStr, err)
+	}
+	if confirmations < depth {
+		return nil, chainhash.Hash{}, nil
+	}
 	block, err := i.source.GetBlock(hashStr)
 	if err != nil {
 		return nil, chainhash.Hash{}, fmt.Errorf("get block %s: %w", hashStr, err)
@@ -296,8 +329,8 @@ func (i *Indexer) nextBlock(height int64) (*wire.MsgBlock, chainhash.Hash, error
 }
 
 // checkBlock checks that block is the block the node named at height, that it
-// builds on the indexed block, and that its transactions are the ones its
-// header commits to.
+// builds on the indexed block, that at the stop height it is the stop block,
+// and that its transactions are the ones its header commits to.
 func (i *Indexer) checkBlock(block *wire.MsgBlock, hash chainhash.Hash, height int64, cursor indexCursor) error {
 	if got := block.BlockHash(); got != hash {
 		return fmt.Errorf("%w: block %s for %s at height %d", ErrUnexpectedBlock, got, hash, height)
@@ -305,8 +338,15 @@ func (i *Indexer) checkBlock(block *wire.MsgBlock, hash chainhash.Hash, height i
 	if prev := block.Header.PrevBlock.String(); prev != cursor.Hash {
 		return fmt.Errorf("%w: block %d (%s) builds on %s, the index holds %s at height %d. "+
 			"The chain was reorganized deeper than confirmation_depth, or this is another node or network. "+
-			"The index cannot be rolled back: start again with an empty local_db_path",
+			"The index cannot be rolled back: start again with a new, empty directory as local_db_path",
 			ErrChainChanged, height, hash, prev, cursor.Hash, cursor.Height)
+	}
+	// Checked before the block is written, so the index stays at the block
+	// before and can continue with a node that has the expected chain.
+	if height == i.cfg.StopHeight && i.cfg.StopHash != "" && hash.String() != i.cfg.StopHash {
+		return fmt.Errorf("block %d on the node is %s, stop_hash is %s: the node's chain is not the expected one. "+
+			"The index still ends at block %d and can continue with another node",
+			height, hash, i.cfg.StopHash, cursor.Height)
 	}
 	if err := blockchain.CheckProofOfWork(btcutil.NewBlock(block), i.params.PowLimit); err != nil {
 		return fmt.Errorf("block %d (%s): %w", height, hash, err)
@@ -364,7 +404,7 @@ func (i *Indexer) applyBlock(block *wire.MsgBlock, hash chainhash.Hash, height i
 			batch.Put(utxoKey(txid, utxo.Vout), row)
 		}
 	}
-	cursor, err := json.Marshal(indexCursor{Height: height, Hash: hash.String()})
+	cursor, err := json.Marshal(indexCursor{Network: i.params.Name, Height: height, Hash: hash.String()})
 	if err != nil {
 		return err
 	}
@@ -379,11 +419,13 @@ func utxoKey(txid string, vout uint32) []byte {
 	return []byte(fmt.Sprintf("%s%s-%d", utxoKeyPrefix, txid, vout))
 }
 
-// cursor reads the last indexed block.
+// cursor reads the last indexed block. It refuses an index that was built for
+// another network than the configured one: its rows hold that network's
+// addresses.
 func (i *Indexer) cursor() (indexCursor, error) {
 	value, err := i.db.Get([]byte(cursorKey), nil)
 	if errors.Is(err, leveldb.ErrNotFound) {
-		return indexCursor{Height: 0, Hash: i.params.GenesisHash.String()}, nil
+		return indexCursor{Network: i.params.Name, Height: 0, Hash: i.params.GenesisHash.String()}, nil
 	}
 	if err != nil {
 		return indexCursor{}, fmt.Errorf("failed to read the index cursor: %w", err)
@@ -391,6 +433,9 @@ func (i *Indexer) cursor() (indexCursor, error) {
 	var cursor indexCursor
 	if err := json.Unmarshal(value, &cursor); err != nil {
 		return indexCursor{}, fmt.Errorf("failed to decode the index cursor: %w", err)
+	}
+	if cursor.Network != i.params.Name {
+		return indexCursor{}, fmt.Errorf("the index was built for network %q, the configured network is %q", cursor.Network, i.params.Name)
 	}
 	return cursor, nil
 }
@@ -404,7 +449,7 @@ func (i *Indexer) checkStopBlock(cursor indexCursor) error {
 		return fmt.Errorf("the index ends at block %d, not at stop_height %d", cursor.Height, i.cfg.StopHeight)
 	}
 	if i.cfg.StopHash != "" && cursor.Hash != i.cfg.StopHash {
-		return fmt.Errorf("block %d in the index is %s, stop_hash is %s: the node's chain is not the expected one. Start again with an empty local_db_path and another node",
+		return fmt.Errorf("block %d in the index is %s, stop_hash is %s: the node's chain is not the expected one. Start again with a new, empty directory as local_db_path and another node",
 			cursor.Height, cursor.Hash, i.cfg.StopHash)
 	}
 	return nil
@@ -445,12 +490,17 @@ func (i *Indexer) ExportUTXO(outPath string) (ExportSummary, error) {
 	}
 	summary := ExportSummary{Height: cursor.Height, Hash: cursor.Hash}
 
-	tmpPath := outPath + ".tmp"
-	f, err := os.Create(tmpPath)
+	// a file of its own next to outPath, so the rename stays on one filesystem
+	f, err := os.CreateTemp(filepath.Dir(outPath), filepath.Base(outPath)+".*.tmp")
 	if err != nil {
 		return ExportSummary{}, fmt.Errorf("failed to create export file: %w", err)
 	}
+	tmpPath := f.Name()
 	if err := i.writeUtxos(f, &summary); err != nil {
+		return ExportSummary{}, errors.Join(err, f.Close(), os.Remove(tmpPath))
+	}
+	// a temporary file is private to its owner; the snapshot is published
+	if err := f.Chmod(0o644); err != nil {
 		return ExportSummary{}, errors.Join(err, f.Close(), os.Remove(tmpPath))
 	}
 	if err := f.Sync(); err != nil {
