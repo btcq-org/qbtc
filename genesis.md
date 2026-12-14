@@ -13,6 +13,11 @@
 ## minimum-gas-prices = "0.0025qbtc" in app.toml; claims pay no fee
 
 ## mint 50 qbtc to genesis node
+## every genesis allocation must go to the address of a single ML-DSA-65 key,
+## the only kind that can sign on this chain: coins at any other address
+## (multisig, secp256k1, ...) can never be spent. Given a key name, the command
+## checks the key; given an address it cannot, so take addresses only from
+## `qbtcd keys add`
 ./qbtcd genesis add-genesis-account qbtc-init-validator "5000000000qbtc"
 
 # add validator
