@@ -8,6 +8,7 @@ import (
 
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerror "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/require"
 	protov2 "google.golang.org/protobuf/proto"
@@ -320,6 +321,46 @@ func TestClaimProofDecorator(t *testing.T) {
 		// second execution of the claim.
 		require.GreaterOrEqual(t, mempoolGas, blockGas)
 		require.Less(t, mempoolGas-blockGas, executionGas/4)
+	})
+
+	t.Run("the mempool refuses a claim that would run out of gas in its block", func(t *testing.T) {
+		// The gas a block spends on the claim: the ante handler, then the
+		// message handler.
+		blockState, _ := f.ctx.CacheContext()
+		blockState = blockState.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		blockCtx, called, err := ante(blockState, valid)
+		require.NoError(t, err)
+		require.True(t, called)
+		expectDryRuns(1)
+		_, err = server.ClaimWithProof(blockCtx, valid)
+		require.NoError(t, err)
+		blockGas := blockState.GasMeter().GasConsumed()
+
+		// With one gas less the block would run out in the handler, so
+		// CheckTx and ReCheckTx refuse the claim and record nothing.
+		for name, mempoolCtx := range map[string]func() sdk.Context{"CheckTx": checkCtx, "ReCheckTx": recheckCtx} {
+			f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil).MaxTimes(1)
+			f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, gomock.Any(), gomock.Any()).Return(nil).MaxTimes(1)
+			ctx := mempoolCtx().WithGasMeter(storetypes.NewGasMeter(blockGas - 1))
+			_, called, err := ante(ctx, valid)
+			require.ErrorIs(t, err, sdkerror.ErrOutOfGas, name)
+			require.ErrorContains(t, err, "the claim would fail in its block", name)
+			require.False(t, called, name)
+			pending, err := f.keeper.PendingClaimAddresses.Has(ctx, f.btcAddress)
+			require.NoError(t, err)
+			require.False(t, pending, name)
+		}
+
+		// With enough gas for the block and the mempool's own reads and
+		// writes, CheckTx admits it.
+		expectDryRuns(2)
+		measured := checkCtx().WithGasMeter(storetypes.NewInfiniteGasMeter())
+		_, _, err = ante(measured, valid)
+		require.NoError(t, err)
+		mempoolGas := measured.GasMeter().GasConsumed()
+		_, called, err = ante(checkCtx().WithGasMeter(storetypes.NewGasMeter(blockGas+mempoolGas)), valid)
+		require.NoError(t, err)
+		require.True(t, called)
 	})
 
 	t.Run("ReCheckTx drops a claim whose UTXOs were claimed", func(t *testing.T) {

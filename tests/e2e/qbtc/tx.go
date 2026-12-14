@@ -1,6 +1,7 @@
 package qbtc
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"fmt"
@@ -232,6 +233,36 @@ func (s *E2ETestSuite) TestClaimToBlockedDestination() {
 	s.Require().Contains(resp.RawLog, "is not allowed to receive funds")
 
 	claimer := sdk.AccAddress([]byte("after-blocked-destination")).String()
+	msg = s.buildClaimMsg(claimer, utxos)
+	msg.Broadcaster = broadcaster
+	resp = s.submitClaim(broadcaster, msg)
+	s.Require().Zero(resp.Code, "the UTXO must still be claimable: %s", resp.RawLog)
+	s.Require().Equal(sdkmath.NewIntFromUint64(seed.EntitledAmount).String(), s.queryBalance(claimer, s.cfg.BondDenom).String())
+}
+
+// TestFreeClaimOutOfGas sends a free claim, with a valid proof, whose
+// destination and referrer are 255-byte addresses. Its handler needs more gas
+// than the limit a one-UTXO free claim runs with, so in a block it would run
+// out of gas at no cost and leave its UTXO claimable for the next attempt.
+// CheckTx must turn it away, and the same UTXO can then be claimed to an
+// ordinary destination.
+func (s *E2ETestSuite) TestFreeClaimOutOfGas() {
+	val := s.network.Validators[0]
+	broadcaster := val.Address.String()
+	seed := s.seedUTXOs[4]
+	utxos := []types.UTXORef{{Txid: seed.Txid, Vout: seed.Vout}}
+
+	s.Require().NoError(s.network.WaitForNextBlock())
+	destination := sdk.AccAddress(bytes.Repeat([]byte{0xd0}, 255)).String()
+	referrer := sdk.AccAddress(bytes.Repeat([]byte{0xe0}, 255)).String()
+	msg := s.buildReferredClaimMsg(destination, referrer, utxos)
+	msg.Broadcaster = broadcaster
+	resp := s.submitClaim(broadcaster, msg)
+	s.Require().NotZero(resp.Code, "a claim that runs out of gas in its block must not enter the mempool")
+	s.Require().Contains(resp.RawLog, "the claim would fail in its block")
+	s.Require().Contains(resp.RawLog, "out of gas")
+
+	claimer := sdk.AccAddress([]byte("after-out-of-gas")).String()
 	msg = s.buildClaimMsg(claimer, utxos)
 	msg.Broadcaster = broadcaster
 	resp = s.submitClaim(broadcaster, msg)

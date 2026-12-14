@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 
 	errorsmod "cosmossdk.io/errors"
+	"cosmossdk.io/log/v2"
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerror "github.com/cosmos/cosmos-sdk/types/errors"
@@ -152,16 +153,35 @@ func verifyClaimProof(claim *resolvedClaim) error {
 	return nil
 }
 
-// dryRunClaim executes the claim on a copy of the state and drops the result.
-// It fails if the message handler would fail after the proof is verified, as
-// for a destination the bank refuses to send to. It runs executeClaim, the
-// handler's own code, so the two cannot disagree. The copy has its own gas
-// meter: the run is not charged to the transaction, whose limit is sized for
-// one execution, and its work is bounded by types.MaxBatchClaimUTXOs.
-func (k Keeper) dryRunClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.MsgClaimWithProof) error {
+// dryRunClaim runs the message handler on a copy of the state and drops the
+// result. It fails if the handler would fail after the ante handler, as for a
+// destination the bank refuses to send to, or a claim that runs out of gas.
+//
+// The handler gets the gas the transaction has left, which is the gas it has
+// in a block: ClaimProofDecorator is the last ante decorator and the post
+// handler charges nothing. CheckTx has also read PendingClaimAddresses, so
+// it leaves the handler slightly less gas than a block does. The gas is
+// metered separately and not charged to the transaction, whose limit pays for
+// one execution. The copy logs nothing, so a dry run does not log a claim.
+func (k *Keeper) dryRunClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.MsgClaimWithProof) (err error) {
 	dryCtx, _ := ctx.CacheContext()
-	dryCtx = dryCtx.WithGasMeter(storetypes.NewInfiniteGasMeter())
-	if _, err := k.executeClaim(dryCtx, claim, msg); err != nil {
+	gasLeft := ctx.GasMeter().GasRemaining()
+	dryCtx = withVerifiedClaim(dryCtx, claim).
+		WithGasMeter(storetypes.NewGasMeter(gasLeft)).
+		WithLogger(log.NewNopLogger())
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		oog, ok := r.(storetypes.ErrorOutOfGas)
+		if !ok {
+			panic(r)
+		}
+		err = sdkerror.ErrOutOfGas.Wrapf("the claim would fail in its block: out of gas in location: %s; the handler has %d gas left",
+			oog.Descriptor, gasLeft)
+	}()
+	if _, err := NewMsgServerImpl(k).ClaimWithProof(dryCtx, msg); err != nil {
 		return errorsmod.Wrap(err, "the claim would fail in its block")
 	}
 	return nil
@@ -220,12 +240,14 @@ func (c *resolvedClaim) digest() [sha256.Size]byte {
 //     input of the verification is in the transaction, the Bitcoin address
 //     included, or fixed for the chain (the chain ID and the verifying key).
 //
-// CheckTx and ReCheckTx also execute the claim on a copy of the state
-// (dryRunClaim). A claim can pass every check above and still fail in the
-// message handler, as one whose destination the bank refuses to send to. In a
-// block it would pay nothing, leave its UTXOs unclaimed and be valid again
-// for the next block, so it is kept out of the mempool. FinalizeBlock does
-// not repeat the dry run: the message handler runs right after it.
+// CheckTx and ReCheckTx also run the message handler on a copy of the state,
+// with the gas the transaction has left (dryRunClaim). A claim can pass every
+// check above and still fail in the message handler, as one whose destination
+// the bank refuses to send to, or one that runs out of gas. In a block it
+// would pay nothing, leave its UTXOs unclaimed and be valid again for the
+// next block, so it is kept out of the mempool. FinalizeBlock does not repeat
+// the dry run: the message handler runs right after it. This decorator must
+// be the last one, so the dry run sees the gas the handler will have.
 //
 // The mempool holds one free claim per Bitcoin address, the address its proof
 // covers. Copies of one valid claim sent under different broadcaster keys

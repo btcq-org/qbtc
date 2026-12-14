@@ -60,7 +60,9 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 		ante.NewSigVerificationDecorator(options.AccountKeeper, options.SignModeHandler),
 		ante.NewIncrementSequenceDecorator(options.AccountKeeper),
 		// verifies a free claim's proof, after its signature: an invalid
-		// claim never enters the mempool, and its ante writes roll back
+		// claim never enters the mempool, and its ante writes roll back.
+		// It must stay last: its mempool dry run gives the message handler
+		// the gas the transaction has left at this point.
 		keeper.NewClaimProofDecorator(options.QbtcKeeper),
 	}
 

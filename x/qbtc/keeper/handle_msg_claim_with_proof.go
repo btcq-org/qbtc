@@ -36,67 +36,10 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 	recipientAddr := claim.recipient
 	recipientBech32 := claim.recipientBech32
 
-	executed, err := s.k.executeClaim(sdkCtx, claim, msg)
+	minConfirmations := s.k.GetConfig(sdkCtx, constants.MinUtxoConfirmationBlocks)
+	lastProcessedBlock, err := s.k.GetLastProcessedBlock(sdkCtx)
 	if err != nil {
-		return nil, err
-	}
-	totalClaimed := executed.totalClaimed
-
-	if claim.referrer != nil {
-		s.k.applyReferral(sdkCtx, claim.referrer, recipientAddr, totalClaimed)
-	}
-
-	// Emit batch event
-	sdkCtx.EventManager().EmitEvent(
-		sdk.NewEvent(
-			"claim_with_proof",
-			sdk.NewAttribute("claimer", msg.Claimer),
-			sdk.NewAttribute("receiver", recipientBech32),
-			sdk.NewAttribute("referrer", msg.Referrer),
-			sdk.NewAttribute("btc_address", provenBtcAddress),
-			sdk.NewAttribute("utxos_claimed", fmt.Sprintf("%d", executed.utxosClaimed)),
-			sdk.NewAttribute("utxos_skipped", fmt.Sprintf("%d", executed.utxosSkipped)),
-			sdk.NewAttribute("total_amount", fmt.Sprintf("%d", totalClaimed)),
-		),
-	)
-
-	sdkCtx.Logger().Info("batch claimed with proof",
-		"claimer", msg.Claimer,
-		"receiver", recipientBech32,
-		"referrer", msg.Referrer,
-		"btc_address", provenBtcAddress,
-		"utxos_claimed", executed.utxosClaimed,
-		"utxos_skipped", executed.utxosSkipped,
-		"total_amount", totalClaimed,
-	)
-
-	return &types.MsgClaimWithProofResponse{
-		TotalAmountClaimed: totalClaimed,
-		UtxosClaimed:       executed.utxosClaimed,
-		UtxosSkipped:       executed.utxosSkipped,
-	}, nil
-}
-
-// executedClaim is what executing a claim did.
-type executedClaim struct {
-	totalClaimed uint64
-	utxosClaimed uint32
-	utxosSkipped uint32
-}
-
-// executeClaim mints the entitlement of every listed UTXO at the claim's
-// Bitcoin address to the claim's recipient and marks those UTXOs claimed: all
-// of them or, on an error, none. It is the part of the message handler that
-// can fail after the proof is verified, so the ante handler runs the same
-// code on a copy of the state to keep a claim that would fail out of the
-// mempool (see dryRunClaim).
-func (k Keeper) executeClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.MsgClaimWithProof) (executedClaim, error) {
-	provenBtcAddress := claim.btcAddress
-
-	minConfirmations := k.GetConfig(ctx, constants.MinUtxoConfirmationBlocks)
-	lastProcessedBlock, err := k.GetLastProcessedBlock(ctx)
-	if err != nil {
-		return executedClaim{}, sdkerror.ErrUnknownRequest.Wrapf("failed to get last processed block: %v", err)
+		return nil, sdkerror.ErrUnknownRequest.Wrapf("failed to get last processed block: %v", err)
 	}
 
 	// Collect UTXOs at the address the claim names
@@ -111,31 +54,31 @@ func (k Keeper) executeClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.M
 
 	for i, utxoRef := range msg.Utxos {
 		utxoKey := getUTXOKey(utxoRef.Txid, utxoRef.Vout)
-		utxo, err := k.Utxoes.Get(ctx, utxoKey)
+		utxo, err := s.k.Utxoes.Get(sdkCtx, utxoKey)
 		if err != nil {
 			skippedCount++
-			ctx.Logger().Debug("skipping UTXO: not found",
+			sdkCtx.Logger().Debug("skipping UTXO: not found",
 				"index", i, "txid", utxoRef.Txid, "vout", utxoRef.Vout)
 			continue
 		}
 
 		if utxo.EntitledAmount == 0 {
 			skippedCount++
-			ctx.Logger().Debug("skipping UTXO: already claimed",
+			sdkCtx.Logger().Debug("skipping UTXO: already claimed",
 				"index", i, "txid", utxoRef.Txid, "vout", utxoRef.Vout)
 			continue
 		}
 
 		if utxo.ScriptPubKey == nil || utxo.ScriptPubKey.Address == "" {
 			skippedCount++
-			ctx.Logger().Debug("skipping UTXO: no address",
+			sdkCtx.Logger().Debug("skipping UTXO: no address",
 				"index", i, "txid", utxoRef.Txid, "vout", utxoRef.Vout)
 			continue
 		}
 
 		if minConfirmations > 0 && utxo.BlockHeight > 0 && lastProcessedBlock < utxo.BlockHeight+uint64(minConfirmations) {
 			skippedCount++
-			ctx.Logger().Debug("skipping UTXO: not enough confirmations",
+			sdkCtx.Logger().Debug("skipping UTXO: not enough confirmations",
 				"index", i, "txid", utxoRef.Txid, "vout", utxoRef.Vout,
 				"utxo_block_height", utxo.BlockHeight,
 				"last_processed_block", lastProcessedBlock,
@@ -148,7 +91,7 @@ func (k Keeper) executeClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.M
 		// UTXOs at its other address type are not part of this claim.
 		if utxo.ScriptPubKey.Address != provenBtcAddress {
 			skippedCount++
-			ctx.Logger().Debug("skipping UTXO: address mismatch",
+			sdkCtx.Logger().Debug("skipping UTXO: address mismatch",
 				"index", i,
 				"txid", utxoRef.Txid,
 				"vout", utxoRef.Vout,
@@ -168,16 +111,16 @@ func (k Keeper) executeClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.M
 	}
 
 	if len(claimableUTXOs) == 0 {
-		return executedClaim{}, sdkerror.ErrInvalidRequest.Wrap("no UTXOs match the proven address")
+		return nil, sdkerror.ErrInvalidRequest.Wrap("no UTXOs match the proven address")
 	}
 
 	// Use cache context for atomic batch claim
-	cacheCtx, write := ctx.CacheContext()
+	cacheCtx, write := sdkCtx.CacheContext()
 
 	var totalClaimed uint64
 	for _, utxo := range claimableUTXOs {
-		if err := k.ClaimUTXO(cacheCtx, utxo.txid, utxo.vout, claim.recipient, msg.Referrer); err != nil {
-			return executedClaim{}, sdkerror.ErrInvalidRequest.Wrapf("failed to claim UTXO[%d]: %v", utxo.index, err)
+		if err := s.k.ClaimUTXO(cacheCtx, utxo.txid, utxo.vout, recipientAddr, msg.Referrer); err != nil {
+			return nil, sdkerror.ErrInvalidRequest.Wrapf("failed to claim UTXO[%d]: %v", utxo.index, err)
 		}
 		totalClaimed += utxo.amount
 	}
@@ -185,9 +128,37 @@ func (k Keeper) executeClaim(ctx sdk.Context, claim *resolvedClaim, msg *types.M
 	// Commit all claims atomically
 	write()
 
-	return executedClaim{
-		totalClaimed: totalClaimed,
-		utxosClaimed: uint32(len(claimableUTXOs)),
-		utxosSkipped: skippedCount,
+	if claim.referrer != nil {
+		s.k.applyReferral(sdkCtx, claim.referrer, recipientAddr, totalClaimed)
+	}
+
+	// Emit batch event
+	sdkCtx.EventManager().EmitEvent(
+		sdk.NewEvent(
+			"claim_with_proof",
+			sdk.NewAttribute("claimer", msg.Claimer),
+			sdk.NewAttribute("receiver", recipientBech32),
+			sdk.NewAttribute("referrer", msg.Referrer),
+			sdk.NewAttribute("btc_address", provenBtcAddress),
+			sdk.NewAttribute("utxos_claimed", fmt.Sprintf("%d", len(claimableUTXOs))),
+			sdk.NewAttribute("utxos_skipped", fmt.Sprintf("%d", skippedCount)),
+			sdk.NewAttribute("total_amount", fmt.Sprintf("%d", totalClaimed)),
+		),
+	)
+
+	sdkCtx.Logger().Info("batch claimed with proof",
+		"claimer", msg.Claimer,
+		"receiver", recipientBech32,
+		"referrer", msg.Referrer,
+		"btc_address", provenBtcAddress,
+		"utxos_claimed", len(claimableUTXOs),
+		"utxos_skipped", skippedCount,
+		"total_amount", totalClaimed,
+	)
+
+	return &types.MsgClaimWithProofResponse{
+		TotalAmountClaimed: totalClaimed,
+		UtxosClaimed:       uint32(len(claimableUTXOs)),
+		UtxosSkipped:       skippedCount,
 	}, nil
 }
