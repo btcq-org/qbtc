@@ -150,6 +150,24 @@ func setupClaimTest(t *testing.T) *claimTestFixture {
 	}
 }
 
+// claimInBlock processes msg as block execution does: ValidateBasic, the ante
+// handler's claim decorator, then the message handler, which processes only a
+// claim the decorator verified.
+func (f *claimTestFixture) claimInBlock(ctx sdk.Context, msg *types.MsgClaimWithProof) (*types.MsgClaimWithProofResponse, error) {
+	if err := msg.ValidateBasic(); err != nil {
+		return nil, err
+	}
+	var handlerCtx sdk.Context
+	_, err := keeper.NewClaimProofDecorator(f.keeper).AnteHandle(ctx, msgsTx{msgs: []sdk.Msg{msg}}, false, func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) {
+		handlerCtx = ctx
+		return ctx, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return keeper.NewMsgServerImpl(f.keeper).ClaimWithProof(handlerCtx, msg)
+}
+
 // generateProof generates a ZK proof for the test fixture's claimer and
 // returns it with the SHA256 of the compressed pubkey the message must carry.
 func (f *claimTestFixture) generateProof(t *testing.T) ([]byte, [32]byte) {
@@ -513,8 +531,7 @@ func TestClaimWithProof_PartialClaiming(t *testing.T) {
 			}
 
 			// Execute
-			server := keeper.NewMsgServerImpl(f.keeper)
-			resp, err := server.ClaimWithProof(f.ctx, msg)
+			resp, err := f.claimInBlock(f.ctx, msg)
 
 			// Assert
 			if tc.expectErr {
@@ -567,8 +584,7 @@ func TestClaimWithProof_InvalidProof(t *testing.T) {
 		PubKeyHashSha256: hex.EncodeToString(make([]byte, 32)),
 	}
 
-	server := keeper.NewMsgServerImpl(f.keeper)
-	resp, err := server.ClaimWithProof(f.ctx, msg)
+	resp, err := f.claimInBlock(f.ctx, msg)
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "proof verification failed")
@@ -618,8 +634,7 @@ func TestClaimWithProof_Receiver(t *testing.T) {
 			PubKeyHashSha256: hex.EncodeToString(pubKeyHashSHA256[:]),
 		}
 
-		server := keeper.NewMsgServerImpl(f.keeper)
-		resp, err := server.ClaimWithProof(f.ctx, msg)
+		resp, err := f.claimInBlock(f.ctx, msg)
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, uint32(1), resp.UtxosClaimed)
@@ -650,8 +665,7 @@ func TestClaimWithProof_Receiver(t *testing.T) {
 			PubKeyHashSha256: hex.EncodeToString(pubKeyHashSHA256[:]),
 		}
 
-		server := keeper.NewMsgServerImpl(f.keeper)
-		resp, err := server.ClaimWithProof(f.ctx, msg)
+		resp, err := f.claimInBlock(f.ctx, msg)
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "proof verification failed")
 		assert.Nil(t, resp)
@@ -696,15 +710,14 @@ func TestClaimWithProof_Referrer(t *testing.T) {
 			PubKeyHashSha256: hex.EncodeToString(pubKeyHashSHA256[:]),
 		}
 	}
-	server := keeper.NewMsgServerImpl(f.keeper)
 
 	t.Run("swapped referrer is rejected", func(t *testing.T) {
-		_, err := server.ClaimWithProof(f.ctx, newMsg(qbtctestutil.GetRandomQBTCAddress()))
+		_, err := f.claimInBlock(f.ctx, newMsg(qbtctestutil.GetRandomQBTCAddress()))
 		require.ErrorContains(t, err, "proof verification failed")
 	})
 
 	t.Run("dropped referrer is rejected", func(t *testing.T) {
-		_, err := server.ClaimWithProof(f.ctx, newMsg(""))
+		_, err := f.claimInBlock(f.ctx, newMsg(""))
 		require.ErrorContains(t, err, "proof verification failed")
 	})
 
@@ -719,7 +732,7 @@ func TestClaimWithProof_Referrer(t *testing.T) {
 			sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 3_000_000))).Return(nil).Times(1)
 
 		ctx := f.ctx.WithEventManager(sdk.NewEventManager())
-		resp, err := server.ClaimWithProof(ctx, newMsg(referrer))
+		resp, err := f.claimInBlock(ctx, newMsg(referrer))
 		require.NoError(t, err)
 		require.Equal(t, uint64(60000000), resp.TotalAmountClaimed)
 
@@ -748,7 +761,7 @@ func TestClaimWithProof_Referrer(t *testing.T) {
 	})
 
 	t.Run("referrer equal to destination is rejected", func(t *testing.T) {
-		_, err := server.ClaimWithProof(f.ctx, newMsg(f.claimerAddr))
+		_, err := f.claimInBlock(f.ctx, newMsg(f.claimerAddr))
 		require.ErrorContains(t, err, "referrer cannot be the claim destination")
 	})
 }

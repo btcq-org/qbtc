@@ -41,6 +41,9 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		return err
 	}
 	for _, item := range genState.StringParams {
+		if err := k.checkFundAddress(item.Key, item.Value); err != nil {
+			return err
+		}
 		if err := k.StringParams.Set(ctx, item.Key, item.Value); err != nil {
 			return fmt.Errorf("failed to set string param %s: %w", item.Key, err)
 		}
@@ -83,6 +86,15 @@ func (k Keeper) InitGenesis(ctx context.Context, genState types.GenesisState) er
 		if err := k.BtcPeriodStartTime.Set(ctx, uint64(genState.BtcAnchorPeriodStartTime)); err != nil {
 			return fmt.Errorf("failed to set btc anchor period start time: %w", err)
 		}
+	}
+
+	// Create the module accounts before any transaction runs. The auth module
+	// otherwise creates one on first use, and an ordinary account that someone
+	// opened at its address before then, with a transfer, would make every
+	// later use of it panic. A genesis that already holds an ordinary account
+	// at one of these addresses fails here.
+	for _, name := range types.ModuleAccountNames {
+		k.authKeeper.GetModuleAccount(ctx, name)
 	}
 	return nil
 }
