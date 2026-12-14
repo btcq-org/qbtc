@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/anypb"
 
+	signingv1beta1 "cosmossdk.io/api/cosmos/tx/signing/v1beta1"
 	"cosmossdk.io/math"
 
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
@@ -21,6 +22,7 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	txsigning "github.com/cosmos/cosmos-sdk/x/tx/signing"
 	"github.com/cosmos/cosmos-sdk/x/tx/signing/direct"
+	"github.com/cosmos/cosmos-sdk/x/tx/signing/directaux"
 
 	"github.com/btcq-org/qbtc/app/signmode"
 	qbtcmoduletypes "github.com/btcq-org/qbtc/x/qbtc/types"
@@ -38,6 +40,8 @@ type vultisigSigner struct {
 	accNum, sequence *uint64
 	// pubKey overrides the pubkey put in signer_infos when set.
 	pubKey *mldsa65.PubKey
+	// signBytes overrides the SIGN_MODE_DIRECT SignDoc handed to signFn when set.
+	signBytes func(context.Context, txsigning.SignerData, txsigning.TxData) ([]byte, error)
 }
 
 func (s vultisigSigner) addr() sdk.AccAddress { return sdk.AccAddress(s.priv.PubKey().Address()) }
@@ -116,7 +120,11 @@ func buildSendTx(t *testing.T, application *App, ctx sdk.Context, to sdk.AccAddr
 			PubKey:        &anypb.Any{TypeUrl: anyPk.TypeUrl, Value: anyPk.Value},
 		}
 		txData := builder.GetTx().(authsigning.V2AdaptableTx).GetSigningTxData()
-		signDoc, err := direct.SignModeHandler{}.GetSignBytes(context.Background(), signerData, txData)
+		signBytes := direct.SignModeHandler{}.GetSignBytes
+		if s.signBytes != nil {
+			signBytes = s.signBytes
+		}
+		signDoc, err := signBytes(context.Background(), signerData, txData)
 		require.NoError(t, err)
 		sigs[i].Data = &signing.SingleSignatureData{SignMode: s.mode, Signature: s.signFn(t, s.priv, signDoc)}
 	}
@@ -231,6 +239,41 @@ func TestVultisigSignMode(t *testing.T) {
 		s.signFn = signDigest
 		_, err = ante(ctx, buildSendTx(t, application, ctx, to, denom, s), false)
 		require.ErrorIs(t, err, sdkerrors.ErrUnauthorized, "a digest signature does not pass as SIGN_MODE_DIRECT")
+	})
+
+	t.Run("SIGN_MODE_LEGACY_AMINO_JSON is unchanged", func(t *testing.T) {
+		ctx, _ := baseCtx.CacheContext()
+		aminoJSON := vultisigSigner{
+			priv: fund(t, ctx), mode: signing.SignMode_SIGN_MODE_LEGACY_AMINO_JSON, signFn: signRaw,
+			signBytes: func(c context.Context, signerData txsigning.SignerData, txData txsigning.TxData) ([]byte, error) {
+				return application.TxConfig().SignModeHandler().GetSignBytes(c, signingv1beta1.SignMode_SIGN_MODE_LEGACY_AMINO_JSON, signerData, txData)
+			},
+		}
+		_, err := ante(ctx, buildSendTx(t, application, ctx, to, denom, aminoJSON), false)
+		require.NoError(t, err)
+	})
+
+	t.Run("SIGN_MODE_DIRECT_AUX is not accepted", func(t *testing.T) {
+		require.Equal(t,
+			[]signingv1beta1.SignMode{
+				signingv1beta1.SignMode_SIGN_MODE_DIRECT,
+				signingv1beta1.SignMode_SIGN_MODE_LEGACY_AMINO_JSON,
+			},
+			application.TxConfig().SignModeHandler().SupportedModes())
+
+		// A valid SIGN_MODE_DIRECT_AUX signature, next to the fee payer's
+		// SIGN_MODE_DIRECT one: the SDK's handler would accept it.
+		directAux, err := directaux.NewSignModeHandler(directaux.SignModeHandlerOptions{
+			SignersContext: application.InterfaceRegistry().SigningContext(),
+		})
+		require.NoError(t, err)
+		ctx, _ := baseCtx.CacheContext()
+		aux := vultisigSigner{
+			priv: fund(t, ctx), mode: signing.SignMode_SIGN_MODE_DIRECT_AUX, signFn: signRaw,
+			signBytes: directAux.GetSignBytes,
+		}
+		_, err = ante(ctx, buildSendTx(t, application, ctx, to, denom, directSigner(fund(t, ctx)), aux), false)
+		require.ErrorIs(t, err, sdkerrors.ErrUnauthorized)
 	})
 
 	t.Run("the signature binds the sign mode", func(t *testing.T) {
