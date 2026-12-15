@@ -24,13 +24,12 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 	if err != nil {
 		return nil, err
 	}
-	// The ante handler verified the proof of a free claim tx. Anything else,
-	// such as a claim nested in authz MsgExec, is verified here and pays for it.
+	// The ante handler verifies the proof of a claim that is the only message
+	// of its transaction, and rejects a claim sent any other way it can see. A
+	// claim that reaches the handler unverified, such as one in a governance
+	// proposal, is rejected here.
 	if !isVerifiedClaim(sdkCtx, claim) {
-		sdkCtx.GasMeter().ConsumeGas(ClaimProofVerifyGas, "zk claim proof verification")
-		if err := verifyClaimProof(claim); err != nil {
-			return nil, err
-		}
+		return nil, sdkerror.ErrInvalidRequest.Wrap("a MsgClaimWithProof must be the only message of its transaction")
 	}
 	provenBtcAddress := claim.btcAddress
 	recipientAddr := claim.recipient
@@ -132,11 +131,13 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 		s.k.applyReferral(sdkCtx, claim.referrer, recipientAddr, totalClaimed)
 	}
 
-	// Emit batch event
+	// The event names the two addresses the claim authenticates: the
+	// broadcaster signed the tx and the receiver is the destination the proof
+	// covers. msg.Claimer is neither when a receiver is set.
 	sdkCtx.EventManager().EmitEvent(
 		sdk.NewEvent(
 			"claim_with_proof",
-			sdk.NewAttribute("claimer", msg.Claimer),
+			sdk.NewAttribute("broadcaster", msg.Broadcaster),
 			sdk.NewAttribute("receiver", recipientBech32),
 			sdk.NewAttribute("referrer", msg.Referrer),
 			sdk.NewAttribute("btc_address", provenBtcAddress),
@@ -147,7 +148,7 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 	)
 
 	sdkCtx.Logger().Info("batch claimed with proof",
-		"claimer", msg.Claimer,
+		"broadcaster", msg.Broadcaster,
 		"receiver", recipientBech32,
 		"referrer", msg.Referrer,
 		"btc_address", provenBtcAddress,
