@@ -12,33 +12,56 @@ import (
 
 var (
 	exportUTXO     = flag.Bool("export-utxo", false, "export utxo from db and exit")
-	exportUTXOFile = flag.String("export-utxo-file", "", "path to write exported utxos (default stdout)")
+	exportUTXOFile = flag.String("export-utxo-file", "", "path to write exported utxos")
 )
 
 func main() {
 	flag.Parse()
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run() (err error) {
 	cfg, err := bitcoin.GetConfig()
 	if err != nil {
-		panic(err)
+		return err
 	}
 	indexer, err := bitcoin.NewIndexer(*cfg)
 	if err != nil {
-		panic(err)
+		return err
 	}
-	// if export flag is set, export and exit
-	if *exportUTXO {
-		if err := indexer.ExportUTXO(*exportUTXOFile); err != nil {
-			panic(err)
+	// Stop waits for the indexing to end. An error it ended with is returned
+	// also when a signal arrived at the same moment.
+	defer func() {
+		indexer.Stop()
+		if err == nil {
+			err = indexer.Err()
 		}
-		return
+	}()
+
+	if *exportUTXO {
+		summary, err := indexer.ExportUTXO(*exportUTXOFile)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("exported %d utxos, %d satoshis in total (%d without the outputs Bitcoin Core leaves out of its UTXO set), as of block %d %s\n",
+			summary.Utxos, summary.TotalAmount, summary.SpendableAmount, summary.Height, summary.Hash)
+		return nil
 	}
+
 	if err := indexer.Start(); err != nil {
-		panic(err)
+		return err
 	}
-	// wait for termination signal (Ctrl+C / SIGINT or SIGTERM)
+	// wait for the stop height, an error, or a termination signal (Ctrl+C / SIGINT or SIGTERM)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	s := <-sig
-	fmt.Printf("received signal %v, shutting down\n", s)
-	indexer.Stop()
+	select {
+	case s := <-sig:
+		fmt.Printf("received signal %v, shutting down\n", s)
+		return nil
+	case <-indexer.Done():
+		return indexer.Err()
+	}
 }
