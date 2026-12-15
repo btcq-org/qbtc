@@ -25,6 +25,8 @@ type fakeTx struct {
 	signers          [][]byte
 	payer            []byte
 	gas              uint64
+	fee              sdk.Coins
+	granter          []byte
 	timeoutHeight    uint64
 	timeoutTimestamp time.Time
 	unordered        bool
@@ -36,12 +38,22 @@ func (t fakeTx) GetSigners() ([][]byte, error)                     { return t.si
 func (t fakeTx) GetPubKeys() ([]cryptotypes.PubKey, error)         { return nil, nil }
 func (t fakeTx) GetSignaturesV2() ([]txsigning.SignatureV2, error) { return nil, nil }
 func (t fakeTx) GetGas() uint64                                    { return t.gas }
-func (t fakeTx) GetFee() sdk.Coins                                 { return sdk.Coins{} }
+func (t fakeTx) GetFee() sdk.Coins                                 { return t.fee }
 func (t fakeTx) FeePayer() []byte                                  { return t.payer }
-func (t fakeTx) FeeGranter() []byte                                { return nil }
+func (t fakeTx) FeeGranter() []byte                                { return t.granter }
 func (t fakeTx) GetTimeoutHeight() uint64                          { return t.timeoutHeight }
 func (t fakeTx) GetTimeoutTimeStamp() time.Time                    { return t.timeoutTimestamp }
 func (t fakeTx) GetUnordered() bool                                { return t.unordered }
+
+// freeClaim is a free claim of numUTXOs UTXOs that broadcaster signs and pays
+// for, with no fee.
+func freeClaim(broadcaster sdk.AccAddress, numUTXOs int) fakeTx {
+	return fakeTx{
+		msgs:    []sdk.Msg{&types.MsgClaimWithProof{Claimer: broadcaster.String(), Broadcaster: broadcaster.String(), Utxos: make([]types.UTXORef, numUTXOs)}},
+		signers: [][]byte{broadcaster},
+		payer:   broadcaster,
+	}
+}
 
 // A free claim runs with a gas limit computed from its UTXO count, whatever it
 // declares, in simulation too. The meter's limit is the gas the tx reports to
@@ -51,11 +63,8 @@ func TestFreeClaimDecorator_GasLimit(t *testing.T) {
 	decorator := btcreader.NewFreeClaimDecorator()
 	limit := func(numUTXOs int, declared uint64, simulate bool) uint64 {
 		t.Helper()
-		tx := fakeTx{
-			msgs:    []sdk.Msg{&types.MsgClaimWithProof{Claimer: claimer.String(), Utxos: make([]types.UTXORef, numUTXOs)}},
-			signers: [][]byte{claimer},
-			gas:     declared,
-		}
+		tx := freeClaim(claimer, numUTXOs)
+		tx.gas = declared
 		var got uint64
 		_, err := decorator.AnteHandle(sdk.Context{}, tx, simulate, func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) {
 			got = ctx.GasMeter().Limit()
@@ -79,10 +88,7 @@ func TestFreeClaimDecorator_GasLimit(t *testing.T) {
 func TestFreeClaimDecorator_RejectsOversizedTx(t *testing.T) {
 	claimer := sdk.AccAddress([]byte("oversized-claimer-addr-01"))
 	decorator := btcreader.NewFreeClaimDecorator()
-	tx := fakeTx{
-		msgs:    []sdk.Msg{&types.MsgClaimWithProof{Claimer: claimer.String(), Utxos: make([]types.UTXORef, 1)}},
-		signers: [][]byte{claimer},
-	}
+	tx := freeClaim(claimer, 1)
 	next := func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) { return ctx, nil }
 
 	ctx := sdk.Context{}.WithTxBytes(make([]byte, types.FreeClaimMaxTxBytes))
@@ -252,4 +258,53 @@ func TestFreeClaimDecorator_SkipsNonClaimTx(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, minGasPrices, got, "a non-claim tx keeps the minimum gas price")
+}
+
+// A free claim must pay no fee, name no fee granter, and have its broadcaster
+// as fee payer: each of these would spend the claim's gas limit in the ante
+// handler, out of the gas its message handler needs.
+func TestFreeClaimDecorator_FeeFields(t *testing.T) {
+	broadcaster := sdk.AccAddress([]byte("fee-fields-broadcaster-01"))
+	other := sdk.AccAddress([]byte("fee-fields-other-account-1"))
+	decorator := btcreader.NewFreeClaimDecorator()
+	run := func(tx fakeTx) (bool, error) {
+		t.Helper()
+		called := false
+		_, err := decorator.AnteHandle(sdk.Context{}, tx, false, func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) {
+			called = true
+			return ctx, nil
+		})
+		return called, err
+	}
+
+	t.Run("no fee, no granter, the broadcaster pays", func(t *testing.T) {
+		called, err := run(freeClaim(broadcaster, 1))
+		require.NoError(t, err)
+		require.True(t, called)
+	})
+
+	t.Run("a zero-amount fee coin counts as no fee", func(t *testing.T) {
+		tx := freeClaim(broadcaster, 1)
+		tx.fee = sdk.Coins{sdk.NewInt64Coin("qbtc", 0)}
+		_, err := run(tx)
+		require.NoError(t, err)
+	})
+
+	rejected := map[string]func(*fakeTx){
+		"a fee":                         func(tx *fakeTx) { tx.fee = sdk.NewCoins(sdk.NewInt64Coin("qbtc", 1)) },
+		"a fee granter":                 func(tx *fakeTx) { tx.granter = other },
+		"a fee payer other than itself": func(tx *fakeTx) { tx.payer = other; tx.signers = append(tx.signers, other) },
+		"an invalid broadcaster": func(tx *fakeTx) {
+			tx.msgs[0].(*types.MsgClaimWithProof).Broadcaster = "not-an-address"
+		},
+	}
+	for name, edit := range rejected {
+		t.Run("rejects "+name, func(t *testing.T) {
+			tx := freeClaim(broadcaster, 1)
+			edit(&tx)
+			called, err := run(tx)
+			require.Error(t, err)
+			require.False(t, called)
+		})
+	}
 }
