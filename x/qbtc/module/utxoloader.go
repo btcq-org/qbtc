@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -56,7 +57,7 @@ func (ul UtxoLoader) PrepareUtxoChunks(ctx sdk.Context, expected [][]byte) error
 		case err == nil:
 			return fmt.Errorf("%s is present but genesis has no utxo_chunk_hashes: "+
 				"if this genesis is an exported state, its UTXOs are in genesis.json and the snapshot file must be removed; "+
-				"for a new chain, run `qbtcd genesis set-utxo-chunk-hashes --home %s` before the genesis is published", ul.genesisFile(), ul.DataDir)
+				"for a new chain, run `qbtcd genesis set-utxo-chunk-hashes --home %s` before the genesis is published", ul.genesisFile(), shellQuote(ul.DataDir))
 		case errors.Is(err, os.ErrNotExist):
 			return nil
 		default:
@@ -162,4 +163,16 @@ func (ul UtxoLoader) LoadNextUtxoChunk(ctx sdk.Context, k *keeper.Keeper) error 
 	}
 	ctx.Logger().Info("loaded genesis UTXO chunk", "chunk", index, "utxos", loaded)
 	return nil
+}
+
+// shellQuote returns s as one POSIX shell word, so a command the error
+// messages suggest can be pasted as it is. A path of only common characters is
+// left unquoted.
+func shellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-+:@%=,", r))
+	}) == -1 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
