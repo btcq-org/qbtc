@@ -6,14 +6,16 @@ import (
 )
 
 // A free claim transaction pays no fee, so it cannot be left to declare its own
-// gas: a claim that runs out of gas in the message handler, which CheckTx does
-// not run, would fail in its block, leave its UTXOs unclaimed, and could be
-// sent again forever. It runs instead with a gas limit computed from the claim:
-// FreeClaimBaseGas for the first UTXO and FreeClaimPerUTXOGas for each further
-// one. Measured on the e2e network, a one-UTXO claim uses about 250,000 gas and
+// gas: a claim that runs out of gas in the message handler would fail in its
+// block, leave its UTXOs unclaimed, and could be sent again forever. It runs
+// instead with a gas limit computed from the claim: FreeClaimBaseGas for the
+// first UTXO and FreeClaimPerUTXOGas for each further one. Measured on the e2e
+// network with 20-byte addresses, a one-UTXO claim uses about 250,000 gas and
 // each further UTXO about 35,500. The base also covers a transaction padded to
-// FreeClaimMaxTxBytes, since the ante handler charges for every byte: every
-// other field of the claim has a fixed or capped size.
+// FreeClaimMaxTxBytes, since the ante handler charges for every byte. The
+// destination and referrer can be up to 255 bytes, and a claim with long ones
+// can need more than its limit: the mempool's dry run of the handler
+// (keeper.ClaimProofDecorator) turns such a claim away.
 const (
 	FreeClaimBaseGas    uint64 = 450_000
 	FreeClaimPerUTXOGas uint64 = 50_000
