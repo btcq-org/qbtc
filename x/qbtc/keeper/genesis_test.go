@@ -40,7 +40,7 @@ func TestGenesis_ExportImportRoundTrip(t *testing.T) {
 			{Key: types.DevFundAddressKey, Value: devAddr},
 			{Key: types.MarketingFundAddressKey, Value: devAddr},
 		},
-		Utxos: []*types.UTXO{{Txid: "11", Vout: 1, Amount: 5, EntitledAmount: 5, ScriptPubKey: &types.ScriptPubKeyResult{Address: "a"}}},
+		Utxos: []*types.UTXO{{Txid: strings.Repeat("11", 32), Vout: 1, Amount: 5, EntitledAmount: 5, ScriptPubKey: &types.ScriptPubKeyResult{Address: "a"}}},
 	}
 
 	require.NoError(t, f.keeper.InitGenesis(f.ctx, genesisState))
@@ -264,7 +264,7 @@ func TestGenesis_InitGenesisRefusesWhatValidateRefuses(t *testing.T) {
 	testKey, err := zk.SerializeVerifyingKey(setup.VerifyingKey)
 	require.NoError(t, err)
 
-	utxo := &types.UTXO{Txid: "11", Vout: 1, Amount: 5, EntitledAmount: 5, ScriptPubKey: &types.ScriptPubKeyResult{Address: "a"}}
+	utxo := &types.UTXO{Txid: strings.Repeat("11", 32), Vout: 1, Amount: 5, EntitledAmount: 5, ScriptPubKey: &types.ScriptPubKeyResult{Address: "a"}}
 	cases := map[string]types.GenesisState{
 		"anchor of 3 bytes":                {BtcInitialHeight: 2, BtcAnchorHeader: []byte{1, 2, 3}, BtcAnchorPeriodStartTime: 1},
 		"anchor without proof of work":     {BtcInitialHeight: 2, BtcAnchorHeader: header.Bytes(), BtcAnchorPeriodStartTime: 1},
@@ -297,4 +297,19 @@ func TestGenesis_InitGenesisRefusesWhatValidateRefuses(t *testing.T) {
 			require.ErrorIs(t, err, collections.ErrNotFound)
 		})
 	}
+}
+
+// InitChain does not run ValidateGenesis, so InitGenesis itself refuses a
+// second spelling of a txid, which would be a second claimable UTXO.
+func TestGenesis_InitGenesisRefusesNonCanonicalUtxos(t *testing.T) {
+	f := initFixture(t)
+	txid := strings.Repeat("ab", 32)
+	err := f.keeper.InitGenesis(f.ctx, types.GenesisState{Utxos: []*types.UTXO{
+		{Txid: txid, Vout: 0, Amount: 5, EntitledAmount: 5},
+		{Txid: strings.ToUpper(txid), Vout: 0, Amount: 5, EntitledAmount: 5},
+	}})
+	require.ErrorContains(t, err, "txid must be lowercase hex")
+	has, err := f.keeper.Utxoes.Has(f.ctx, txid+"-0")
+	require.NoError(t, err)
+	require.False(t, has, "nothing is written")
 }

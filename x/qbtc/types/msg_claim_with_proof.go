@@ -81,14 +81,9 @@ func (m *MsgClaimWithProof) ValidateBasic() error {
 			return se.ErrInvalidRequest.Wrapf("utxo[%d]: txid is required", i)
 		}
 
-		// Validate txid length (Bitcoin txid is 64 hex characters)
-		if len(utxo.Txid) != MaxTxIDLength {
-			return se.ErrInvalidRequest.Wrapf("utxo[%d]: txid must be %d hex characters, got %d", i, MaxTxIDLength, len(utxo.Txid))
-		}
-
-		// Validate txid is valid hex
-		if _, err := hex.DecodeString(utxo.Txid); err != nil {
-			return se.ErrInvalidRequest.Wrapf("utxo[%d]: txid is not valid hex: %v", i, err)
+		// The txid must be canonical, so the duplicate check below is exact
+		if err := ValidateTxid(utxo.Txid); err != nil {
+			return se.ErrInvalidRequest.Wrapf("utxo[%d]: %v", i, err)
 		}
 
 		// Check for duplicates
