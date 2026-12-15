@@ -69,8 +69,9 @@ jq --arg dev "<dev fund address>" --arg mkt "<marketing fund address>" \
 # the SHA-256 of each of its chunks into $GENESIS. Every node splits its
 # genesis.bin the same way at InitChain, refuses one that does not match, and
 # checks each chunk again before loading it (one chunk per block). Bitcoin
-# blocks apply only after the last chunk. A genesis.bin without these hashes is
-# refused.
+# blocks and claims apply only after the last chunk. A genesis.bin without
+# these hashes is refused, and so is one with a txid that is not 64 lowercase
+# hex characters, as Bitcoin Core writes it.
 ./qbtcd genesis set-utxo-chunk-hashes --home "$NODE_HOME"
 
 ./qbtcd genesis validate-genesis --home "$NODE_HOME"
@@ -90,6 +91,19 @@ stops before that block commits executes it again and needs the chunk file. The
 node never deletes them itself.
 
 `qbtcd export --for-zero-height` is not supported; export at the last height.
+
+A chain restarted from an export must not reuse `genesis.bin`. The exported
+`genesis.json` lists every UTXO inline, as it is now: claimed UTXOs have no
+entitlement left and spent ones are gone. The snapshot would write the original
+rows back, and they could be claimed a second time. So an exported genesis has
+no `utxo_chunk_hashes`, and:
+
+- remove `config/genesis.bin` and `utxo_chunks/` from the node home before
+  starting from an export (a node that finds `genesis.bin` without hashes
+  refuses to start);
+- do not run `qbtcd genesis set-utxo-chunk-hashes` on an exported genesis. The
+  command refuses a genesis with inline UTXOs, and the node refuses a genesis
+  that has both inline UTXOs and `utxo_chunk_hashes`.
 
 ## setup firewall
 ```bash

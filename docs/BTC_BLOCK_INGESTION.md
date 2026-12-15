@@ -11,7 +11,7 @@ How qbtc learns about Bitcoin blocks, what the chain checks, and what it trusts 
 
 Vote extensions are active for a block when `vote_extensions_enable_height` (consensus parameter `abci`) is not 0 and the block's height is greater than it, because a proposal uses the previous height's extensions. Before that, no `MsgBtcBlock` is accepted.
 
-A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbtc genesis, see `genesis.md`) loads one chunk of the snapshot per block. Until every chunk is loaded, the proposer injects no `MsgBtcBlock`, `ProcessProposal` rejects a proposal that carries one, and the handler refuses it: a Bitcoin block applied earlier could spend a UTXO that a later chunk then writes back. The proposer and `ProcessProposal` read the state before the block, so ingestion starts one block after the last chunk loads.
+A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbtc genesis, see `genesis.md`) loads one chunk of the snapshot per block. Until every chunk is loaded, the proposer injects no `MsgBtcBlock`, `ProcessProposal` rejects a proposal that carries one, and the handler refuses it: a Bitcoin block applied earlier could spend a UTXO that a later chunk then writes back. The proposer and `ProcessProposal` read the state before the block, so ingestion starts one block after the last chunk loads. Proof claims and `MsgGovClaimUTXO` wait for the snapshot in the same way, since a later chunk could likewise write back a UTXO claimed before it.
 
 ## What the chain checks
 
@@ -28,6 +28,8 @@ A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbt
 - Where BIP34 applies, the coinbase encodes the block's height.
 
 Not checked: the median-time-past and future-timestamp rules, and witness data. Breaking the timestamp rules would still need headers that meet the current difficulty. Witness data is not needed, because qbtc only reads inputs, output values and output scripts, all of which are in the txid.
+
+Memo claims (off while `MemoClaimDisabled = 1`) are the one place where a signature matters. A memo claim is a two-output transaction: an `OP_RETURN` output with `claim:<qbtc address>` and a payment back to an address among its inputs. The chain mints the entitlement to the memo's address only if every input's signatures sign every output (`SIGHASH_ALL`, with or without `ANYONECANPAY`). With `SIGHASH_SINGLE` or `SIGHASH_NONE` the memo is not signed, and whoever relays the transaction could add or change it. The chain can read a signature's hash type only in a scriptSig, which is part of the txid. So a memo claim must spend P2PKH or P2SH multisig outputs only. The signatures of P2WPKH, P2WSH and taproot inputs, and of their P2SH-wrapped forms, are in the witness, which a block commit does not carry: a transaction with such an input is processed like any other, and its outputs keep their entitlement. A P2WPKH holder can claim with a proof. Reading SegWit signatures would need the witness data in the block commit, checked against the block's witness commitment.
 
 ## Genesis anchor
 

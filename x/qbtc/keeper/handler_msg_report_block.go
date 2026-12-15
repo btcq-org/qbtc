@@ -103,7 +103,6 @@ func (s *msgServer) processBtcBlock(ctx sdk.Context, block *types.BtcBlock) erro
 	// other transaction: its outputs keep their entitlement, which can still be
 	// claimed with a proof.
 	memoClaimsEnabled := s.k.GetConfig(ctx, constants.MemoClaimDisabled) <= 0
-	claimTxs := make([]int, 0)
 	totalFee := uint64(0)
 	// The entitlement the block's transactions gave up by paying their fees.
 	// It moves to the coinbase.
@@ -114,9 +113,7 @@ func (s *msgServer) processBtcBlock(ctx sdk.Context, block *types.BtcBlock) erro
 		tx, txid := txs[i], txids[i].String()
 		// check if it is a claim transaction , need to check it before the transaction is processed
 		// because utxo that has been spent will be removed from the store, so we can't check it after processing the transaction
-		if memoClaimsEnabled && s.isClaimTx(ctx, params, tx) {
-			claimTxs = append(claimTxs, i)
-		}
+		isClaim := memoClaimsEnabled && s.isClaimTx(ctx, params, tx)
 		fee, claimableFee, err := s.processTransaction(ctx, params, tx, txid, block.Height)
 		if err != nil {
 			ctx.Logger().Error("failed to process transaction", "txid", txid, "error", err)
@@ -124,18 +121,20 @@ func (s *msgServer) processBtcBlock(ctx sdk.Context, block *types.BtcBlock) erro
 		}
 		totalFee = saturatingAdd(totalFee, fee)
 		totalClaimableFee = saturatingAdd(totalClaimableFee, claimableFee)
+		// A memo claim settles with its own transaction, before any later
+		// transaction of the block. A later transaction that spends the claimed
+		// output then inherits no entitlement, as it would in a later block.
+		if isClaim {
+			if err := s.processClaimTx(ctx, tx, txid); err != nil {
+				// if we failed to process claim tx, just log the error and continue
+				ctx.Logger().Error("failed to process claim transaction", "txid", txid, "error", err)
+			}
+		}
 	}
 	coinbaseTxid := txids[0].String()
 	if err := s.processCoinbaseVOuts(ctx, params, txs[0].TxOut, coinbaseTxid, totalClaimableFee, block.Height); err != nil {
 		ctx.Logger().Error("failed to process coinbase transaction", "txid", coinbaseTxid, "error", err)
 		return sdkerror.ErrUnknownRequest.Wrapf("failed to process coinbase transaction %s: %v", coinbaseTxid, err)
-	}
-	for _, i := range claimTxs {
-		if err := s.processClaimTx(ctx, txs[i], txids[i].String()); err != nil {
-			// if we failed to process claim tx, just log the error and continue
-			ctx.Logger().Error("failed to process claim transaction", "txid", txids[i].String(), "error", err)
-			continue
-		}
 	}
 
 	// store last block processed height and the new tip
@@ -244,6 +243,11 @@ func saturatingAdd(a, b uint64) uint64 {
 
 const claimPrefix = "claim:"
 
+// isClaimTx reports whether tx is a memo claim: two outputs, one a
+// "claim:<qbtc address>" memo, every output with value paying to an address
+// among the inputs, and every input a P2PKH or P2SH multisig spend whose
+// signatures sign every output (see signsEveryOutput for why only those).
+// Its outputs' entitlement is then minted to the memo's address.
 func (s *msgServer) isClaimTx(ctx sdk.Context, params *chaincfg.Params, tx *wire.MsgTx) bool {
 	defer telemetry.MeasureSince(time.Now(), "is_claim_tx")
 	// ignore if vOut length is not 2
@@ -261,6 +265,10 @@ func (s *msgServer) isClaimTx(ctx sdk.Context, params *chaincfg.Params, tx *wire
 	}
 	if !isSentToItself {
 		// only process the claim tx that is sent to itself
+		return false
+	}
+	if !s.inputsSignEveryOutput(ctx, tx) {
+		// the memo may not have been signed by the owners of the inputs
 		return false
 	}
 	// make sure the memo address is a valid QBTC address
@@ -340,6 +348,22 @@ func (s *msgServer) hasUtxoSendToItself(ctx sdk.Context, params *chaincfg.Params
 		}
 	}
 	return true, nil
+}
+
+// inputsSignEveryOutput reports whether the signatures of every input of tx
+// sign every output, the claim memo included. See signsEveryOutput.
+func (s *msgServer) inputsSignEveryOutput(ctx sdk.Context, tx *wire.MsgTx) bool {
+	for _, in := range tx.TxIn {
+		utxo, err := s.k.Utxoes.Get(ctx, getUTXOKey(in.PreviousOutPoint.Hash.String(), in.PreviousOutPoint.Index))
+		if err != nil || utxo.ScriptPubKey == nil {
+			return false
+		}
+		pkScript, err := hex.DecodeString(utxo.ScriptPubKey.Hex)
+		if err != nil || !signsEveryOutput(in, pkScript) {
+			return false
+		}
+	}
+	return true
 }
 
 // getClaimMemo returns the qbtc address of a "claim:<address>" memo carried as
