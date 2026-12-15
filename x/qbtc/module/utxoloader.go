@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
@@ -46,13 +47,17 @@ func (ul UtxoLoader) chunkFile(index uint64) string {
 // utxo_chunk_hashes. Chunk files that already match, as after a replayed
 // InitChain, are kept; otherwise genesis.bin is split again. A genesis.bin
 // without hashes in genesis is an error, so a snapshot is never loaded
-// unchecked.
+// unchecked. The error tells the operator of a chain restarted from an export
+// to remove the file: giving that genesis the old snapshot's hashes instead is
+// what GenesisState.ValidateUtxoSource refuses.
 func (ul UtxoLoader) PrepareUtxoChunks(ctx sdk.Context, expected [][]byte) error {
 	if len(expected) == 0 {
 		_, err := os.Stat(ul.genesisFile())
 		switch {
 		case err == nil:
-			return fmt.Errorf("%s is present but genesis has no utxo_chunk_hashes", ul.genesisFile())
+			return fmt.Errorf("%s is present but genesis has no utxo_chunk_hashes: "+
+				"if this genesis is an exported state, its UTXOs are in genesis.json and the snapshot file must be removed; "+
+				"for a new chain, run `qbtcd genesis set-utxo-chunk-hashes --home %s` before the genesis is published", ul.genesisFile(), shellQuote(ul.DataDir))
 		case errors.Is(err, os.ErrNotExist):
 			return nil
 		default:
@@ -126,8 +131,8 @@ func (ul UtxoLoader) checkChunkFiles(expected [][]byte) error {
 }
 
 // LoadNextUtxoChunk loads the next genesis UTXO chunk into state, if any is
-// left. Any failure, including a missing file, a truncated record or a hash
-// mismatch, is returned: the block then fails, so no write of a bad chunk is
+// left. Any failure, including a missing file, a truncated record, a txid not
+// in canonical form or a hash mismatch, is returned: the block then fails, so no write of a bad chunk is
 // committed and the node stops instead of diverging from the other nodes.
 func (ul UtxoLoader) LoadNextUtxoChunk(ctx sdk.Context, k *keeper.Keeper) error {
 	index, hash, done, err := k.NextUtxoChunk(ctx)
@@ -144,6 +149,11 @@ func (ul UtxoLoader) LoadNextUtxoChunk(ctx sdk.Context, k *keeper.Keeper) error 
 	ctx.Logger().Info("loading genesis UTXO chunk", "chunk", index, "file", path)
 	loaded := 0
 	err = types.ReadUtxoChunk(bufio.NewReader(f), hash, func(utxo types.UTXO) error {
+		// A UTXO is stored under its txid string, so a second spelling of a
+		// txid would be a second claimable UTXO.
+		if err := types.ValidateTxid(utxo.Txid); err != nil {
+			return fmt.Errorf("UTXO %s: %w", utxo.GetKey(), err)
+		}
 		if utxo.Txid == genesisCoinbaseTxid {
 			utxo.EntitledAmount = 0
 		}
@@ -158,4 +168,24 @@ func (ul UtxoLoader) LoadNextUtxoChunk(ctx sdk.Context, k *keeper.Keeper) error 
 	}
 	ctx.Logger().Info("loaded genesis UTXO chunk", "chunk", index, "utxos", loaded)
 	return nil
+}
+
+// shellQuote returns s as one POSIX shell word, so a command the error
+// messages suggest can be pasted as it is. A path of only common characters is
+// left unquoted.
+func shellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, needsShellQuote) == -1 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// needsShellQuote reports whether r has a meaning to the shell, or may have.
+func needsShellQuote(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return false
+	default:
+		return !strings.ContainsRune("/._-+:@%=,", r)
+	}
 }

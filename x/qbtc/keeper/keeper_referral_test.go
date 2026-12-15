@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	errorsmod "cosmossdk.io/errors"
@@ -288,7 +289,7 @@ func TestGenesis_ReferralStats(t *testing.T) {
 	f := initFixture(t)
 	addr := sdk.AccAddress([]byte("referrer-address0000"))
 	stats := types.ReferralStats{Address: addr.String(), ReferredClaims: 3, ReferredAmount: 300, ReferrerRewardsPaid: 15, RefereeRewardsPaid: 2}
-	utxo := types.UTXO{Txid: "ab", Vout: 1, Amount: 10, Referrer: addr.String()}
+	utxo := types.UTXO{Txid: strings.Repeat("ab", 32), Vout: 1, Amount: 10, Referrer: addr.String()}
 	require.NoError(t, f.keeper.InitGenesis(f.ctx, types.GenesisState{
 		ReferralStats: []types.ReferralStats{stats},
 		Utxos:         []*types.UTXO{&utxo},

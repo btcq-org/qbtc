@@ -93,20 +93,17 @@ func TestClaimProofDecorator(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, called)
 
-		f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil).Times(2)
-		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, gomock.Any(), gomock.Any()).Return(nil).Times(2)
-		handlerGas := func(ctx sdk.Context) uint64 {
-			t.Helper()
-			ctx, _ = ctx.CacheContext()
-			ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
-			resp, err := server.ClaimWithProof(ctx, valid)
-			require.NoError(t, err)
-			require.Equal(t, uint64(70_000_000), resp.TotalAmountClaimed)
-			return ctx.GasMeter().GasConsumed()
-		}
-		// Same state, with and without the ante handler's record: only the
-		// unrecorded run verifies, and pays for it.
-		require.Equal(t, keeper.ClaimProofVerifyGas, handlerGas(f.ctx)-handlerGas(anteCtx))
+		f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil).Times(1)
+		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, gomock.Any(), gomock.Any()).Return(nil).Times(1)
+		// With the ante handler's record the handler processes the claim.
+		ctx, _ := anteCtx.CacheContext()
+		resp, err := server.ClaimWithProof(ctx, valid)
+		require.NoError(t, err)
+		require.Equal(t, uint64(70_000_000), resp.TotalAmountClaimed)
+		// The same claim on the same state without the record is rejected.
+		ctx, _ = f.ctx.CacheContext()
+		_, err = server.ClaimWithProof(ctx, valid)
+		require.ErrorContains(t, err, "must be the only message of its transaction")
 	})
 
 	t.Run("the record covers only the claim that was verified", func(t *testing.T) {
@@ -114,7 +111,7 @@ func TestClaimProofDecorator(t *testing.T) {
 		require.NoError(t, err)
 		ctx, _ := anteCtx.CacheContext()
 		_, err = server.ClaimWithProof(ctx, &bogus)
-		require.ErrorContains(t, err, "proof verification failed")
+		require.ErrorContains(t, err, "must be the only message of its transaction")
 	})
 
 	t.Run("invalid proof is rejected in CheckTx", func(t *testing.T) {
@@ -243,17 +240,29 @@ func TestClaimProofDecorator(t *testing.T) {
 		require.False(t, called)
 	})
 
+	// A chunk still to load could write back a UTXO claimed before it.
+	t.Run("genesis UTXO snapshot still loading", func(t *testing.T) {
+		ctx, _ := f.ctx.CacheContext()
+		require.NoError(t, f.keeper.UtxoChunkHashes.Set(ctx, 0, make([]byte, 32)))
+		_, called, err := ante(ctx, valid)
+		require.ErrorContains(t, err, "once the genesis UTXO snapshot is loaded")
+		require.False(t, called)
+		_, err = server.ClaimWithProof(ctx, valid)
+		require.ErrorContains(t, err, "once the genesis UTXO snapshot is loaded")
+	})
+
 	t.Run("more than one claim in a free claim tx", func(t *testing.T) {
 		_, called, err := ante(f.ctx, valid, valid)
-		require.ErrorContains(t, err, "exactly one MsgClaimWithProof")
+		require.ErrorContains(t, err, "must be the only message of its transaction")
 		require.False(t, called)
 	})
 
-	t.Run("a claim the ante handler did not see pays for its verification", func(t *testing.T) {
+	t.Run("a claim the ante handler did not see is rejected without verifying it", func(t *testing.T) {
+		// as a claim in a governance proposal reaches the handler
 		ctx, _ := f.ctx.CacheContext()
 		ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
 		_, err := server.ClaimWithProof(ctx, &bogus)
-		require.ErrorContains(t, err, "proof verification failed")
-		require.GreaterOrEqual(t, ctx.GasMeter().GasConsumed(), keeper.ClaimProofVerifyGas)
+		require.ErrorContains(t, err, "must be the only message of its transaction")
+		require.Less(t, ctx.GasMeter().GasConsumed(), uint64(60_000), "no proof verification")
 	})
 }
