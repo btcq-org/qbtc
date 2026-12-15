@@ -3,6 +3,7 @@ package types_test
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/btcq-org/qbtc/common"
@@ -93,6 +94,23 @@ func TestGenesisState_ValidateUtxoChunkHashes(t *testing.T) {
 	require.NoError(t, valid.Validate())
 	short := types.GenesisState{UtxoChunkHashes: [][]byte{hash, hash[:31]}}
 	require.ErrorContains(t, short.Validate(), "utxo_chunk_hashes[1] is 31 bytes")
+}
+
+// A genesis takes its UTXOs inline or from a snapshot. Both together is an
+// exported state given the snapshot its chain started from.
+func TestGenesisState_ValidateUtxoSource(t *testing.T) {
+	hash := bytes.Repeat([]byte{0xab}, 32)
+	utxo := &types.UTXO{Txid: strings.Repeat("ab", 32), Amount: 10}
+
+	inline := types.GenesisState{Utxos: []*types.UTXO{utxo}}
+	require.NoError(t, inline.Validate())
+	snapshot := types.GenesisState{UtxoChunkHashes: [][]byte{hash}}
+	require.NoError(t, snapshot.Validate())
+	require.NoError(t, types.GenesisState{}.Validate())
+
+	both := types.GenesisState{Utxos: []*types.UTXO{utxo}, UtxoChunkHashes: [][]byte{hash}}
+	require.ErrorContains(t, both.Validate(), "1 inline utxos and 1 utxo_chunk_hashes")
+	require.ErrorContains(t, both.ValidateUtxoSource(), "exported state")
 }
 
 func TestGenesisState_ValidateStringParams(t *testing.T) {

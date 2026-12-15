@@ -115,7 +115,17 @@ func TestPrepareUtxoChunks(t *testing.T) {
 	t.Run("genesis.bin without hashes", func(t *testing.T) {
 		ul := NewUtxoLoader(t.TempDir())
 		writeFile(t, ul.genesisFile(), file)
-		require.ErrorContains(t, ul.PrepareUtxoChunks(ctx, nil), "no utxo_chunk_hashes")
+		err := ul.PrepareUtxoChunks(ctx, nil)
+		require.ErrorContains(t, err, "no utxo_chunk_hashes")
+		require.ErrorContains(t, err, "exported state")
+		require.ErrorContains(t, err, "must be removed")
+		require.ErrorContains(t, err, "set-utxo-chunk-hashes --home "+shellQuote(ul.DataDir))
+	})
+	t.Run("genesis.bin without hashes, home with a space and a quote", func(t *testing.T) {
+		ul := NewUtxoLoader(filepath.Join(t.TempDir(), "my node's home"))
+		writeFile(t, ul.genesisFile(), file)
+		err := ul.PrepareUtxoChunks(ctx, nil)
+		require.ErrorContains(t, err, "set-utxo-chunk-hashes --home '"+filepath.Dir(ul.DataDir)+`/my node'\''s home'`)
 	})
 	t.Run("no snapshot", func(t *testing.T) {
 		ul := NewUtxoLoader(t.TempDir())
