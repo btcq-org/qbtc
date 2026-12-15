@@ -86,6 +86,11 @@ func initFixture(t *testing.T) *fixture {
 
 	bankKeeper := qbtctestutil.NewMockBankKeeper(ctrl)
 	authKeeper := qbtctestutil.NewMockAuthKeeper(ctrl)
+	// InitGenesis creates the module accounts
+	authKeeper.EXPECT().GetModuleAccount(gomock.Any(), gomock.Any()).AnyTimes()
+	// fund addresses are checked against the bank's block list; the app test
+	// TestFundAddressCannotBeABlockedModuleAccount uses the real one
+	bankKeeper.EXPECT().BlockedAddr(gomock.Any()).AnyTimes().Return(false)
 	k := keeper.NewKeeper(
 		storeService,
 		runtime.NewTransientStoreService(transientKey),
