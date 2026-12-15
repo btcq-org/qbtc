@@ -29,6 +29,8 @@ A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbt
 
 Not checked: the median-time-past and future-timestamp rules, and witness data. Breaking the timestamp rules would still need headers that meet the current difficulty. Witness data is not needed, because qbtc only reads inputs, output values and output scripts, all of which are in the txid.
 
+Memo claims (off while `MemoClaimDisabled = 1`) are the one place where a signature matters. A memo claim is a two-output transaction: an `OP_RETURN` output with `claim:<qbtc address>` and a payment back to an address among its inputs. The chain mints the entitlement to the memo's address only if every input's signatures sign every output (`SIGHASH_ALL`, with or without `ANYONECANPAY`). With `SIGHASH_SINGLE` or `SIGHASH_NONE` the memo is not signed, and whoever relays the transaction could add or change it. The chain can read a signature's hash type only in a scriptSig, which is part of the txid. So a memo claim must spend P2PKH or P2SH multisig outputs only. The signatures of P2WPKH, P2WSH and taproot inputs, and of their P2SH-wrapped forms, are in the witness, which a block commit does not carry: a transaction with such an input is processed like any other, and its outputs keep their entitlement. A P2WPKH holder can claim with a proof. Reading SegWit signatures would need the witness data in the block commit, checked against the block's witness commitment.
+
 ## Genesis anchor
 
 The chain does not start from Bitcoin's genesis block. `btc_initial_height` is the first Bitcoin height it processes, and genesis carries the block before it:
