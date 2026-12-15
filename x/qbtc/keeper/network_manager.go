@@ -20,7 +20,15 @@ func NewNetworkManager(k *Keeper) *NetworkManager {
 	return &NetworkManager{k: k}
 }
 
-// ProcessNetworkReward processes network rewards.
+// ProcessNetworkReward moves the block's reward from the Reserve to the fee
+// collector, which the distribution module pays out to stakers.
+//
+// The reward is the Reserve's current balance / EmissionCurve / BlocksPerYear,
+// rounded down. Each payment lowers the balance the next one is taken from,
+// so a year of blocks pays 1 - (1 - 1/(E*B))^B of the starting balance, which
+// is less than 1/E: about 11.75% with mainnet's E = 8 and B = 4,950,000, not
+// 12.5%. Deposits into the Reserve during the year raise the later rewards. A
+// Reserve below E*B base units pays nothing.
 func (nm *NetworkManager) ProcessNetworkReward(ctx context.Context) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
 	qbtcReserveCoin := nm.k.GetBalanceOfModule(ctx, types.ReserveModuleName, sdk.DefaultBondDenom)
