@@ -13,6 +13,11 @@
 ## minimum-gas-prices = "0.0025qbtc" in app.toml; claims pay no fee
 
 ## mint 50 qbtc to genesis node
+## every genesis allocation must go to the address of a single ML-DSA-65 key,
+## the only kind that can sign on this chain: coins at any other address
+## (multisig, secp256k1, ...) can never be spent. Given a key name, the command
+## checks the key; given an address it cannot, so take addresses only from
+## `qbtcd keys add`
 ./qbtcd genesis add-genesis-account qbtc-init-validator "5000000000qbtc"
 
 # add validator
@@ -50,7 +55,8 @@ jq --arg start "$START" \
     | .app_state.qbtc.btc_anchor_period_start_time = $period' "$GENESIS" > tmp.json && mv tmp.json "$GENESIS"
 
 # governance fund addresses (string params), kept by export and import; an
-# empty value leaves the address unset
+# empty value leaves the address unset. A module account the bank does not
+# send to (fee collector, staking pools, qbtc, reserve, referral) is refused
 jq --arg dev "<dev fund address>" --arg mkt "<marketing fund address>" \
    '.app_state.qbtc.string_params = [{"key":"DevFundAddress","value":$dev},{"key":"MarketingFundAddress","value":$mkt}]' \
    "$GENESIS" > tmp.json && mv tmp.json "$GENESIS"
@@ -86,6 +92,19 @@ node never deletes them itself.
 
 `qbtcd export --for-zero-height` is not supported; export at the last height.
 
+A chain restarted from an export must not reuse `genesis.bin`. The exported
+`genesis.json` lists every UTXO inline, as it is now: claimed UTXOs have no
+entitlement left and spent ones are gone. The snapshot would write the original
+rows back, and they could be claimed a second time. So an exported genesis has
+no `utxo_chunk_hashes`, and:
+
+- remove `config/genesis.bin` and `utxo_chunks/` from the node home before
+  starting from an export (a node that finds `genesis.bin` without hashes
+  refuses to start);
+- do not run `qbtcd genesis set-utxo-chunk-hashes` on an exported genesis. The
+  command refuses a genesis with inline UTXOs, and the node refuses a genesis
+  that has both inline UTXOs and `utxo_chunk_hashes`.
+
 ## setup firewall
 ```bash
 sudo ufw allow 26656/tcp
@@ -93,3 +112,20 @@ sudo ufw allow 26657/tcp
 sudo ufw allow 1317/tcp
 sudo ufw allow 30006/tcp
 ```
+
+## changing consensus parameters after launch
+
+A governance proposal with `cosmos.consensus.v1.MsgUpdateParams` must name the
+`block`, `evidence` and `validator` sections, also when it changes one value
+such as `block.max_gas`. Read the current values with
+`qbtcd q consensus params` and restate them, with
+`validator.pub_key_types = ["ml_dsa_65"]`.
+
+The chain accepts ML-DSA-65 validator keys only, and a list without
+`ml_dsa_65` would halt the chain at the next change of a validator's voting
+power. So a transaction that sets any other list is refused: a proposal that
+carries such an update cannot be submitted, and neither can the update itself,
+directly or in an authz `MsgExec`. As a fallback, if the stored list is ever
+anything else at the end of a block, the node writes `["ml_dsa_65"]` back,
+logs an error and emits a `validator_key_types_restored` event; the other
+values are kept.

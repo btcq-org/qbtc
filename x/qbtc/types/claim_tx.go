@@ -59,8 +59,10 @@ func IsClaimOnlyTx(tx sdk.Tx) bool {
 }
 
 // CountClaimMsgs returns the number of MsgClaimWithProof messages in msgs,
-// including those nested in authz MsgExec. Each one costs a PLONK
-// verification when the block runs.
+// including those nested in authz MsgExec. The ante handler rejects a claim
+// that is not the only message of its transaction, but a proposer can still
+// put one in a block, so proposals count nested claims against
+// MaxClaimsPerBlock too.
 func CountClaimMsgs(msgs []sdk.Msg) int {
 	n := 0
 	for _, msg := range msgs {

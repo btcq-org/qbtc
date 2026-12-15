@@ -50,6 +50,9 @@ func (gs GenesisState) Validate() error {
 			return fmt.Errorf("utxo_chunk_hashes[%d] is %d bytes, want %d", i, len(hash), sha256.Size)
 		}
 	}
+	if err := gs.ValidateUtxoSource(); err != nil {
+		return err
+	}
 
 	if err := gs.validateBtcAnchor(); err != nil {
 		return err
@@ -79,6 +82,19 @@ func (gs GenesisState) ValidateUtxos() error {
 			return fmt.Errorf("utxos[%d]: duplicate UTXO %s", i, key)
 		}
 		seen[key] = true
+	}
+	return nil
+}
+
+// ValidateUtxoSource checks that the genesis has its UTXOs inline or in a
+// snapshot file, not both. An exported state lists every UTXO inline: the
+// claimed ones with no entitlement left, the spent ones gone. The snapshot the
+// chain started from, loaded on top of it, would write the original rows back,
+// and each could be claimed a second time.
+func (gs GenesisState) ValidateUtxoSource() error {
+	if len(gs.Utxos) > 0 && len(gs.UtxoChunkHashes) > 0 {
+		return fmt.Errorf("genesis has %d inline utxos and %d utxo_chunk_hashes: a genesis takes its UTXOs from one or the other; "+
+			"an exported state is complete and must not be given a snapshot file", len(gs.Utxos), len(gs.UtxoChunkHashes))
 	}
 	return nil
 }
@@ -148,8 +164,18 @@ func (gs GenesisState) validateBtcAnchor() error {
 	if target.Sign() <= 0 || target.Cmp(chaincfg.MainNetParams.PowLimit) > 0 || blockchain.HashToBig(&hash).Cmp(target) > 0 {
 		return fmt.Errorf("btc_anchor_header %s does not meet its proof-of-work target", hash)
 	}
-	if gs.BtcAnchorPeriodStartTime == 0 || int64(gs.BtcAnchorPeriodStartTime) > header.Timestamp.Unix() {
-		return fmt.Errorf("btc_anchor_period_start_time must be set and not after the anchor's timestamp")
+	// The period start is the timestamp of the first block of the anchor's
+	// difficulty period. When the anchor is that block, the two are equal.
+	// For any other anchor only zero is refused. The period start can be
+	// later than the anchor's timestamp: Bitcoin lets a block's timestamp go
+	// back to just above the median of the 11 blocks before it, and the chain
+	// exports such a tip as its anchor.
+	if gs.BtcAnchorPeriodStartTime == 0 {
+		return fmt.Errorf("btc_anchor_period_start_time must be set")
+	}
+	blocksPerRetarget := uint64(chaincfg.MainNetParams.TargetTimespan / chaincfg.MainNetParams.TargetTimePerBlock)
+	if (gs.BtcInitialHeight-1)%blocksPerRetarget == 0 && int64(gs.BtcAnchorPeriodStartTime) != header.Timestamp.Unix() {
+		return fmt.Errorf("btc_anchor_period_start_time must be the anchor's timestamp when the anchor starts a difficulty period")
 	}
 	return nil
 }
