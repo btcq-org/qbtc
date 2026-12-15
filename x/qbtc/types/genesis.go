@@ -124,8 +124,18 @@ func (gs GenesisState) validateBtcAnchor() error {
 	if target.Sign() <= 0 || target.Cmp(chaincfg.MainNetParams.PowLimit) > 0 || blockchain.HashToBig(&hash).Cmp(target) > 0 {
 		return fmt.Errorf("btc_anchor_header %s does not meet its proof-of-work target", hash)
 	}
-	if gs.BtcAnchorPeriodStartTime == 0 || int64(gs.BtcAnchorPeriodStartTime) > header.Timestamp.Unix() {
-		return fmt.Errorf("btc_anchor_period_start_time must be set and not after the anchor's timestamp")
+	// The period start is the timestamp of the first block of the anchor's
+	// difficulty period. When the anchor is that block, the two are equal.
+	// For any other anchor only zero is refused. The period start can be
+	// later than the anchor's timestamp: Bitcoin lets a block's timestamp go
+	// back to just above the median of the 11 blocks before it, and the chain
+	// exports such a tip as its anchor.
+	if gs.BtcAnchorPeriodStartTime == 0 {
+		return fmt.Errorf("btc_anchor_period_start_time must be set")
+	}
+	blocksPerRetarget := uint64(chaincfg.MainNetParams.TargetTimespan / chaincfg.MainNetParams.TargetTimePerBlock)
+	if (gs.BtcInitialHeight-1)%blocksPerRetarget == 0 && int64(gs.BtcAnchorPeriodStartTime) != header.Timestamp.Unix() {
+		return fmt.Errorf("btc_anchor_period_start_time must be the anchor's timestamp when the anchor starts a difficulty period")
 	}
 	return nil
 }

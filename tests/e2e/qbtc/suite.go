@@ -52,7 +52,9 @@ func NewE2ETestSuite(cfg network.Config) *E2ETestSuite {
 func (s *E2ETestSuite) SetupSuite() {
 	s.T().Log("setting up qbtc e2e test suite")
 
-	// 1. Trusted setup (test SRS — NOT for production use).
+	// 1. Trusted setup (test SRS — NOT for production use). Genesis
+	// validation, which InitChain runs, accepts its key only in this process.
+	zk.AcceptTestSRSKeysForTesting()
 	setup, err := zk.SetupWithOptions(zk.TestSetupOptions())
 	s.Require().NoError(err)
 	s.setup = setup
