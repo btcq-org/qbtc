@@ -149,7 +149,7 @@ func (s *Service) generateProof(ctx context.Context, req ProveRequest) (*ProveRe
 
 	// 8. Optionally broadcast the claim to the chain
 	if req.Broadcast {
-		txHash, err := s.broadcaster.BroadcastClaim(ctx, resp)
+		txHash, _, err := s.broadcaster.BroadcastClaim(ctx, resp.claimMsg())
 		if err != nil {
 			s.logger.Error().Err(err).Msg("broadcast failed")
 			return nil, http.StatusInternalServerError, &ErrorResponse{
@@ -163,4 +163,18 @@ func (s *Service) generateProof(ctx context.Context, req ProveRequest) (*ProveRe
 	}
 
 	return resp, http.StatusOK, nil
+}
+
+// claimMsg is the MsgClaimWithProof the response describes, without a
+// broadcaster.
+func (r *ProveResponse) claimMsg() *qbtctypes.MsgClaimWithProof {
+	return &qbtctypes.MsgClaimWithProof{
+		Claimer:          r.ClaimerAddress,
+		BitcoinAddress:   r.BitcoinAddress,
+		Utxos:            r.UTXOs,
+		Proof:            r.Proof,
+		PubKeyHashSha256: r.PubKeyHashSHA256,
+		Receiver:         r.ReceiverAddress,
+		Referrer:         r.ReferrerAddress,
+	}
 }

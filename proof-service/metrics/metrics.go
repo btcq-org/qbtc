@@ -16,6 +16,9 @@ const (
 
 	MetricRequestsBusy MetricName = "requests_rejected_busy_total"
 
+	MetricClaimsBroadcast       MetricName = "claims_broadcast_total"
+	MetricClaimsBroadcastFailed MetricName = "claims_broadcast_failed_total"
+
 	MetricProofsInFlight MetricName = "proofs_in_flight"
 )
 
@@ -46,6 +49,18 @@ var (
 			Subsystem: SubsystemZK,
 			Name:      string(MetricRequestsBusy),
 			Help:      "Total number of requests rejected because all proving slots were busy",
+		}),
+		MetricClaimsBroadcast: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: NamespaceProofService,
+			Subsystem: SubsystemZK,
+			Name:      string(MetricClaimsBroadcast),
+			Help:      "Total number of user-proven claims broadcast via /broadcast",
+		}),
+		MetricClaimsBroadcastFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: NamespaceProofService,
+			Subsystem: SubsystemZK,
+			Name:      string(MetricClaimsBroadcastFailed),
+			Help:      "Total number of /broadcast requests rejected or failed",
 		}),
 	}
 

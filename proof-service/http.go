@@ -44,8 +44,9 @@ type ProveRequest struct {
 	ChainID string `json:"chain_id,omitempty"`
 
 	// Broadcast, if true, submits the resulting MsgClaimWithProof to the chain
-	// after proof generation. Requires broadcast_grpc_addr and broadcast_priv_key_hex
-	// to be configured in the service config.
+	// after proof generation. Requires broadcast_grpc_addr and
+	// broadcast_priv_key_hex_list to be configured in the service config. To
+	// submit a proof made elsewhere, use POST /broadcast.
 	Broadcast bool `json:"broadcast,omitempty"`
 }
 
@@ -97,9 +98,11 @@ type HealthResponse struct {
 
 // buildHandler builds the echo router with its middleware. Recover, request ID
 // and access logging wrap every route; the expensive /prove path additionally
-// gets the body-size cap and the concurrency bound. /health and /metrics stay
-// cheap so probes and scrapers keep working. The existing net/http handlers are
-// mounted unchanged via echo.WrapHandler.
+// gets the body-size cap and the concurrency bound, and /broadcast the
+// body-size cap: it holds no proving slot, as verifying a proof takes
+// milliseconds. /health and /metrics stay cheap so probes and scrapers keep
+// working. The existing net/http handlers are mounted unchanged via
+// echo.WrapHandler.
 func (s *Service) buildHandler() http.Handler {
 	e := echo.New()
 	e.HideBanner = true
@@ -109,17 +112,20 @@ func (s *Service) buildHandler() http.Handler {
 	e.Use(echomw.RequestID())
 	e.Use(requestLogger(s.logger))
 
+	var bodyLimitMW []echo.MiddlewareFunc
+	if s.cfg.MaxRequestBytes > 0 {
+		bodyLimitMW = append(bodyLimitMW, echomw.BodyLimit(strconv.FormatInt(s.cfg.MaxRequestBytes, 10)))
+	}
+
 	// Protective controls for the expensive /prove path, ordered so a proving
 	// slot is only ever held once the request has passed the cheaper checks.
-	proveMW := make([]echo.MiddlewareFunc, 0, 2)
-	if s.cfg.MaxRequestBytes > 0 {
-		proveMW = append(proveMW, echomw.BodyLimit(strconv.FormatInt(s.cfg.MaxRequestBytes, 10)))
-	}
+	proveMW := append([]echo.MiddlewareFunc{}, bodyLimitMW...)
 	if s.provingSem != nil {
 		proveMW = append(proveMW, concurrencyMiddleware(s.provingSem, s.metrics))
 	}
 
 	e.POST("/prove", echo.WrapHandler(http.HandlerFunc(s.handleProve)), proveMW...)
+	e.POST("/broadcast", echo.WrapHandler(http.HandlerFunc(s.handleBroadcast)), bodyLimitMW...)
 	e.GET("/health", echo.WrapHandler(http.HandlerFunc(s.handleHealth)))
 	e.GET("/metrics", echo.WrapHandler(promhttp.Handler()))
 

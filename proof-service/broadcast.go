@@ -3,6 +3,7 @@ package proofservice
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -25,7 +26,9 @@ import (
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 // gasAdjustment is the multiplier applied to the simulated gas usage.
@@ -121,66 +124,64 @@ func (b *Broadcaster) Close() {
 	_ = b.grpcConn.Close()
 }
 
-// BroadcastClaim builds, signs, and broadcasts a MsgClaimWithProof derived from
-// the given ProveResponse. A signing key is chosen in round-robin order.
-// Gas is estimated via simulation. No fee is required.
-// Returns the transaction hash on success.
-func (b *Broadcaster) BroadcastClaim(ctx context.Context, resp *ProveResponse) (string, error) {
+// ErrClaimRejected marks a claim the chain refused, in simulation or in
+// CheckTx, as opposed to a failure to reach the chain or to sign.
+var ErrClaimRejected = errors.New("claim rejected by chain")
+
+// BroadcastClaim signs and broadcasts msg with the next signing key in
+// round-robin order, which it names as the claim's broadcaster; the
+// broadcaster is not part of the proof, so any key may submit it. msg is not
+// modified. Gas is estimated via simulation, which runs the chain's claim
+// checks and verifies the proof against the verifying key in chain state. No
+// fee is required. Returns the transaction hash and the broadcaster address.
+// An error wrapping ErrClaimRejected means the chain refused the claim.
+func (b *Broadcaster) BroadcastClaim(ctx context.Context, msg *qbtctypes.MsgClaimWithProof) (txHash, broadcaster string, err error) {
 	key := b.nextKey()
 	key.mu.Lock()
 	defer key.mu.Unlock()
 
-	// Build the message
-	msg := &qbtctypes.MsgClaimWithProof{
-		Claimer:          resp.ClaimerAddress,
-		BitcoinAddress:   resp.BitcoinAddress,
-		Broadcaster:      key.fromAddr,
-		Utxos:            resp.UTXOs,
-		Proof:            resp.Proof,
-		PubKeyHashSha256: resp.PubKeyHashSHA256,
-		Receiver:         resp.ReceiverAddress,
-		Referrer:         resp.ReferrerAddress,
-	}
+	claim := *msg
+	claim.Broadcaster = key.fromAddr
 
 	// Fetch account number and sequence from chain
 	accountNum, seq, err := b.fetchAccountInfo(ctx, key.fromAddr)
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch account info for %s: %w", key.fromAddr, err)
+		return "", "", fmt.Errorf("failed to fetch account info for %s: %w", key.fromAddr, err)
 	}
 
 	// Build tx with zero gas for simulation
 	txBuilder := b.txConfig.NewTxBuilder()
-	if err := txBuilder.SetMsgs(msg); err != nil {
-		return "", fmt.Errorf("failed to set msgs: %w", err)
+	if err := txBuilder.SetMsgs(&claim); err != nil {
+		return "", "", fmt.Errorf("failed to set msgs: %w", err)
 	}
 	txBuilder.SetGasLimit(0)
 
 	// Sign with zero gas to get valid tx bytes for simulation
 	if err := b.signTx(ctx, key, txBuilder, accountNum, seq); err != nil {
-		return "", fmt.Errorf("failed to sign tx for simulation: %w", err)
+		return "", "", fmt.Errorf("failed to sign tx for simulation: %w", err)
 	}
 
 	// Simulate to estimate gas
 	gasLimit, err := b.simulateGas(ctx, txBuilder)
 	if err != nil {
-		return "", fmt.Errorf("gas simulation failed: %w", err)
+		return "", "", fmt.Errorf("gas simulation failed: %w", err)
 	}
 
 	// Rebuild and re-sign with the estimated gas limit
 	txBuilder = b.txConfig.NewTxBuilder()
-	if err := txBuilder.SetMsgs(msg); err != nil {
-		return "", fmt.Errorf("failed to set msgs: %w", err)
+	if err := txBuilder.SetMsgs(&claim); err != nil {
+		return "", "", fmt.Errorf("failed to set msgs: %w", err)
 	}
 	txBuilder.SetGasLimit(gasLimit)
 
 	if err := b.signTx(ctx, key, txBuilder, accountNum, seq); err != nil {
-		return "", fmt.Errorf("failed to sign tx: %w", err)
+		return "", "", fmt.Errorf("failed to sign tx: %w", err)
 	}
 
 	// Encode and broadcast
 	txBytes, err := b.txConfig.TxEncoder()(txBuilder.GetTx())
 	if err != nil {
-		return "", fmt.Errorf("failed to encode tx: %w", err)
+		return "", "", fmt.Errorf("failed to encode tx: %w", err)
 	}
 
 	txClient := sdktx.NewServiceClient(b.grpcConn)
@@ -189,13 +190,23 @@ func (b *Broadcaster) BroadcastClaim(ctx context.Context, resp *ProveResponse) (
 		Mode:    sdktx.BroadcastMode_BROADCAST_MODE_SYNC,
 	})
 	if err != nil {
-		return "", fmt.Errorf("broadcast rpc failed: %w", err)
+		return "", "", fmt.Errorf("broadcast rpc failed: %w", err)
 	}
 	if broadcastResp.TxResponse.Code != 0 {
-		return "", fmt.Errorf("tx rejected by chain (code %d): %s", broadcastResp.TxResponse.Code, broadcastResp.TxResponse.RawLog)
+		return "", "", fmt.Errorf("%w (code %d): %s", ErrClaimRejected, broadcastResp.TxResponse.Code, broadcastResp.TxResponse.RawLog)
 	}
 
-	return broadcastResp.TxResponse.TxHash, nil
+	return broadcastResp.TxResponse.TxHash, key.fromAddr, nil
+}
+
+// UTXO returns the chain's record of the UTXO ref names. A UTXO the chain
+// does not hold is reported with a gRPC NotFound status.
+func (b *Broadcaster) UTXO(ctx context.Context, ref qbtctypes.UTXORef) (*qbtctypes.UTXO, error) {
+	resp, err := qbtctypes.NewQueryClient(b.grpcConn).UTXO(ctx, &qbtctypes.QueryUTXORequest{Txid: ref.Txid, Vout: ref.Vout})
+	if err != nil {
+		return nil, err
+	}
+	return &resp.Utxo, nil
 }
 
 // simulateGas encodes the current tx and calls the chain's Simulate RPC,
@@ -209,10 +220,25 @@ func (b *Broadcaster) simulateGas(ctx context.Context, txBuilder client.TxBuilde
 	txClient := sdktx.NewServiceClient(b.grpcConn)
 	simResp, err := txClient.Simulate(ctx, &sdktx.SimulateRequest{TxBytes: txBytes})
 	if err != nil {
-		return 0, fmt.Errorf("simulate rpc failed: %w", err)
+		if isTransportError(err) {
+			return 0, fmt.Errorf("simulate rpc failed: %w", err)
+		}
+		// The node ran the transaction and the ante handler or the message
+		// handler refused it.
+		return 0, fmt.Errorf("%w: %s", ErrClaimRejected, status.Convert(err).Message())
 	}
 
 	return uint64(math.Ceil(float64(simResp.GasInfo.GasUsed) * gasAdjustment)), nil
+}
+
+// isTransportError reports whether err means the node was not reached or did
+// not answer, rather than that it ran the request and refused it.
+func isTransportError(err error) bool {
+	switch status.Code(err) {
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled, codes.ResourceExhausted:
+		return true
+	}
+	return false
 }
 
 // fetchAccountInfo retrieves the account number and sequence for the given address.

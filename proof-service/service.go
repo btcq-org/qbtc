@@ -11,8 +11,10 @@ import (
 
 	"github.com/btcq-org/qbtc/proof-service/config"
 	"github.com/btcq-org/qbtc/proof-service/metrics"
+	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"github.com/consensys/gnark/backend/plonk"
+	plonkbn254 "github.com/consensys/gnark/backend/plonk/bn254"
 	"github.com/consensys/gnark/constraint"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -27,8 +29,13 @@ type Service struct {
 	cs constraint.ConstraintSystem
 	pk plonk.ProvingKey
 
+	// verifier checks proofs submitted to /broadcast before they reach the
+	// chain. Its key comes from the proving key, so it is the key the chain
+	// holds whenever the proofs this service makes are valid there.
+	verifier proofVerifier
+
 	// Optional on-chain broadcaster (nil when not configured)
-	broadcaster *Broadcaster
+	broadcaster claimBroadcaster
 
 	// HTTP server
 	hs *http.Server
@@ -72,13 +79,21 @@ func NewService(cfg config.Config) (*Service, error) {
 	}
 	logger.Info().Str("path", pkPath).Msg("loaded proving key")
 
-	// Optionally create broadcaster
-	broadcaster, err := NewBroadcaster(cfg)
+	verifier, err := verifierFromProvingKey(pk)
+	if err != nil {
+		return nil, err
+	}
+
+	// Optionally create broadcaster. A nil *Broadcaster must not be stored in
+	// the interface, or the nil checks on s.broadcaster would pass.
+	var broadcaster claimBroadcaster
+	b, err := NewBroadcaster(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize broadcaster: %w", err)
 	}
-	if broadcaster != nil {
-		logger.Info().Strs("from_addrs", broadcaster.FromAddresses()).Str("grpc_addr", cfg.BroadcastGRPCAddr).Msg("broadcaster enabled")
+	if b != nil {
+		broadcaster = b
+		logger.Info().Strs("from_addrs", b.FromAddresses()).Str("grpc_addr", cfg.BroadcastGRPCAddr).Msg("broadcaster enabled")
 	}
 
 	// Create metrics
@@ -103,6 +118,7 @@ func NewService(cfg config.Config) (*Service, error) {
 		logger:      logger,
 		cs:          cs,
 		pk:          pk,
+		verifier:    verifier,
 		broadcaster: broadcaster,
 		hs:          hs,
 		metrics:     m,
@@ -110,6 +126,33 @@ func NewService(cfg config.Config) (*Service, error) {
 		stopChan:    make(chan struct{}),
 		wg:          &sync.WaitGroup{},
 	}, nil
+}
+
+// proofVerifier verifies a claim proof; *zk.Verifier implements it.
+type proofVerifier interface {
+	VerifyProof(proof []byte, params zk.VerificationParams) error
+}
+
+// claimBroadcaster submits claims to the chain; *Broadcaster implements it.
+type claimBroadcaster interface {
+	BroadcastClaim(ctx context.Context, msg *qbtctypes.MsgClaimWithProof) (txHash, broadcaster string, err error)
+	UTXO(ctx context.Context, ref qbtctypes.UTXORef) (*qbtctypes.UTXO, error)
+	Close()
+}
+
+// verifierFromProvingKey builds a verifier from the verifying key embedded in
+// pk. It works on a copy: zk.NewVerifier rewrites the key's pairing lines in
+// place, and the prover reads pk concurrently.
+func verifierFromProvingKey(pk plonk.ProvingKey) (*zk.Verifier, error) {
+	key, ok := pk.(*plonkbn254.ProvingKey)
+	if !ok || key.Vk == nil {
+		return nil, fmt.Errorf("proving key is %T, want a BN254 PLONK key with its verifying key", pk)
+	}
+	vkBytes, err := zk.SerializeVerifyingKey(key.Vk)
+	if err != nil {
+		return nil, fmt.Errorf("failed to copy verifying key: %w", err)
+	}
+	return zk.NewVerifierFromBytes(vkBytes)
 }
 
 // Start starts the HTTP server.
