@@ -591,47 +591,47 @@ func TestClaimWithProof_InvalidProof(t *testing.T) {
 	assert.Nil(t, resp)
 }
 
-// TestClaimWithProof_Receiver tests that the receiver field redirects coins and
-// is the destination the signed claim message must name.
-func TestClaimWithProof_Receiver(t *testing.T) {
+// TestClaimWithProof_ClaimerIsDestination checks that the claimed coins go to
+// the claimer, which the signed claim message names, whoever broadcasts the
+// claim.
+func TestClaimWithProof_ClaimerIsDestination(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
 
 	f := setupClaimTest(t)
 
-	// A separate address that will receive the coins instead of the claimer.
-	receiverAddr := qbtctestutil.GetRandomQBTCAddress()
+	// The destination differs from the broadcaster, as when the proof service
+	// broadcasts a claim.
+	destAddr := qbtctestutil.GetRandomQBTCAddress()
 
 	btcAddr := bitcoinAddressFromHash(f.addressHash)
-	utxo := types.UTXO{
-		Txid:           "aaab000000000000000000000000000000000000000000000000000000000001",
-		Vout:           0,
-		Amount:         100000000,
-		EntitledAmount: 60000000,
-		ScriptPubKey:   &types.ScriptPubKeyResult{Address: btcAddr},
+	for _, txid := range []string{
+		"aaab000000000000000000000000000000000000000000000000000000000001",
+		"aaab000000000000000000000000000000000000000000000000000000000002",
+	} {
+		require.NoError(t, f.keeper.Utxoes.Set(f.ctx, txid+"-0", types.UTXO{
+			Txid:           txid,
+			Vout:           0,
+			Amount:         100000000,
+			EntitledAmount: 60000000,
+			ScriptPubKey:   &types.ScriptPubKeyResult{Address: btcAddr},
+		}))
 	}
-	require.NoError(t, f.keeper.Utxoes.Set(f.ctx, "aaab000000000000000000000000000000000000000000000000000000000001-0", utxo))
 
-	t.Run("coins go to receiver when set", func(t *testing.T) {
-		// Proof is bound to receiverAddr, not claimerAddr.
-		proofData, pubKeyHashSHA256 := f.generateProofForRecipient(t, receiverAddr)
+	t.Run("coins go to the claimer, not the broadcaster", func(t *testing.T) {
+		proofData, pubKeyHashSHA256 := f.generateProofForRecipient(t, destAddr)
 
-		receiverAccAddr, err := sdk.AccAddressFromBech32(receiverAddr)
+		destAccAddr, err := sdk.AccAddressFromBech32(destAddr)
 		require.NoError(t, err)
 
 		f.bankKeeper.EXPECT().MintCoins(gomock.Any(), types.ModuleName, gomock.Any()).Return(nil).Times(1)
-		// Coins must go to the receiver address, not the claimer.
-		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, receiverAccAddr, gomock.Any()).Return(nil).Times(1)
+		f.bankKeeper.EXPECT().SendCoinsFromModuleToAccount(gomock.Any(), types.ModuleName, destAccAddr, gomock.Any()).Return(nil).Times(1)
 
-		// With a receiver set nothing binds the claimer field: the
-		// broadcaster can put any address in it.
-		unrelatedAddr := qbtctestutil.GetRandomQBTCAddress()
 		msg := &types.MsgClaimWithProof{
 			BitcoinAddress:   f.btcAddress,
-			Claimer:          unrelatedAddr,
+			Claimer:          destAddr,
 			Broadcaster:      f.claimerAddr,
-			Receiver:         receiverAddr,
 			Utxos:            []types.UTXORef{{Txid: "aaab000000000000000000000000000000000000000000000000000000000001", Vout: 0}},
 			Proof:            hex.EncodeToString(proofData),
 			PubKeyHashSha256: hex.EncodeToString(pubKeyHashSHA256[:]),
@@ -644,8 +644,7 @@ func TestClaimWithProof_Receiver(t *testing.T) {
 		assert.Equal(t, uint32(1), resp.UtxosClaimed)
 		assert.Equal(t, uint64(60000000), resp.TotalAmountClaimed)
 
-		// The event names the signer and the paid address, and never the
-		// unbound claimer field.
+		// The event names the signer and the paid address.
 		var sawClaim bool
 		for _, e := range ctx.EventManager().Events() {
 			if e.Type != "claim_with_proof" {
@@ -655,35 +654,21 @@ func TestClaimWithProof_Receiver(t *testing.T) {
 			broadcaster, ok := e.GetAttribute("broadcaster")
 			require.True(t, ok)
 			require.Equal(t, f.claimerAddr, broadcaster.Value)
-			receiver, ok := e.GetAttribute("receiver")
+			claimer, ok := e.GetAttribute("claimer")
 			require.True(t, ok)
-			require.Equal(t, receiverAddr, receiver.Value)
-			for _, attr := range e.Attributes {
-				require.NotEqual(t, unrelatedAddr, attr.Value, "attribute %s", attr.Key)
-			}
+			require.Equal(t, destAddr, claimer.Value)
 		}
 		require.True(t, sawClaim)
 	})
 
-	t.Run("proof bound to claimer rejected when receiver set", func(t *testing.T) {
-		// Re-insert the UTXO (previous sub-test may have zeroed EntitledAmount).
-		utxo2 := types.UTXO{
-			Txid:           "aaab000000000000000000000000000000000000000000000000000000000002",
-			Vout:           0,
-			Amount:         100000000,
-			EntitledAmount: 60000000,
-			ScriptPubKey:   &types.ScriptPubKeyResult{Address: btcAddr},
-		}
-		require.NoError(t, f.keeper.Utxoes.Set(f.ctx, "aaab000000000000000000000000000000000000000000000000000000000002-0", utxo2))
-
-		// Proof is bound to claimerAddr but message says receiver = receiverAddr.
-		proofData, pubKeyHashSHA256 := f.generateProof(t) // claimer-bound proof
+	t.Run("proof bound to another destination rejected", func(t *testing.T) {
+		// The proof names f.claimerAddr; the message redirects to destAddr.
+		proofData, pubKeyHashSHA256 := f.generateProof(t)
 
 		msg := &types.MsgClaimWithProof{
 			BitcoinAddress:   f.btcAddress,
-			Claimer:          f.claimerAddr,
+			Claimer:          destAddr,
 			Broadcaster:      f.claimerAddr,
-			Receiver:         receiverAddr,
 			Utxos:            []types.UTXORef{{Txid: "aaab000000000000000000000000000000000000000000000000000000000002", Vout: 0}},
 			Proof:            hex.EncodeToString(proofData),
 			PubKeyHashSha256: hex.EncodeToString(pubKeyHashSHA256[:]),

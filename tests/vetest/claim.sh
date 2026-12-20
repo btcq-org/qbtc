@@ -166,7 +166,7 @@ BTC_ADDR=$(printf '%s' "$UTXO_JSON" | jget - utxo.script_pub_key.address "")
 [ -n "$BTC_ADDR" ] || die "UTXO $TXID:$VOUT has no address in chain state; it cannot be claimed"
 say "UTXO $TXID:$VOUT found ($BTC_ADDR), entitled amount $ENT"
 
-# ------------------------------------------------------------ destination, claimer
+# ------------------------------------------------------------ destination, broadcaster
 if [ -z "$DEST" ]; then
   if [ -z "$DEST_KEY" ]; then DEST_KEY="claim-dest-${TXID:0:8}-$VOUT"; fi
   if ! DEST=$(kk show "$DEST_KEY" -a 2>/dev/null); then
@@ -175,18 +175,18 @@ if [ -z "$DEST" ]; then
     say "created keyring key $DEST_KEY on $NODE; its mnemonic is in $WORK/dest_key.json (0600): keep it if the funds matter"
   fi
 fi
-CLAIMER=$(kk show "$FROM" -a 2>/dev/null) || die "keyring key '$FROM' not found on $NODE (--from)"
-[ -n "$DEST" ] && [ -n "$CLAIMER" ] || die "could not resolve the destination or claimer address"
+BROADCASTER=$(kk show "$FROM" -a 2>/dev/null) || die "keyring key '$FROM' not found on $NODE (--from)"
+[ -n "$DEST" ] && [ -n "$BROADCASTER" ] || die "could not resolve the destination or broadcaster address"
 bal() { qq bank balances "$DEST" 2>/dev/null | jget - balances.0.amount 0 2>/dev/null || echo 0; }
 BAL_BEFORE=$(bal)
-say "destination $DEST (balance before: $BAL_BEFORE), claimer key $FROM ($CLAIMER)"
+say "destination $DEST (balance before: $BAL_BEFORE), broadcaster key $FROM ($BROADCASTER)"
 
 # ------------------------------------------------------------------ proof, message
 say "generating the PLONK proof (about half a minute, several GB of RAM)..."
 t0=$SECONDS
 MSG_NAME="claim_msg_${TXID:0:12}_${VOUT}.json"
 "$ZKPROVER" prove --tss-url "http://127.0.0.1:$PORT" --chain-id "$CHAIN_ID" \
-  --bitcoin-address "$BTC_ADDR" --claimer "$CLAIMER" --receiver "$DEST" --referrer "$REFERRER" --utxo "$TXID:$VOUT" \
+  --bitcoin-address "$BTC_ADDR" --claimer "$DEST" --referrer "$REFERRER" --utxo "$TXID:$VOUT" \
   --setup-dir "$SETUP" -o "$NET/validator0/$MSG_NAME" > "$WORK/prove.log" 2>&1 \
   || die "zkprover prove failed, see $WORK/prove.log"
 say "proof generated in $((SECONDS - t0))s"

@@ -165,8 +165,7 @@ Use --test flag only for development/testing with an unsafe test SRS.`,
 func addTargetFlags(cmd *cobra.Command, t *claimTarget) {
 	cmd.Flags().StringVar(&t.chainID, "chain-id", "", "Chain ID of the qbtc chain (required, e.g. 'qbtc-1')")
 	cmd.Flags().StringVar(&t.bitcoinAddress, "bitcoin-address", "", "Bitcoin address being claimed, exactly as stored on the UTXO (required, P2PKH or P2WPKH)")
-	cmd.Flags().StringVar(&t.claimer, "claimer", "", "qbtc address that claims the UTXOs (required)")
-	cmd.Flags().StringVar(&t.receiver, "receiver", "", "qbtc address that receives the coins instead of the claimer (optional)")
+	cmd.Flags().StringVar(&t.claimer, "claimer", "", "qbtc address that receives the claimed coins (required)")
 	cmd.Flags().StringVar(&t.referrer, "referrer", "", "qbtc address that referred this claim; signed into the claim message (optional)")
 }
 
@@ -186,7 +185,7 @@ func (c *claimTarget) validate() error {
 		return fmt.Errorf("--bitcoin-address: %w", err)
 	}
 	// Check now: the chain rejects a bad referrer only after the user signed.
-	if err := types.ValidateReferrer(c.referrer, c.destination()); err != nil {
+	if err := types.ValidateReferrer(c.referrer, c.claimer); err != nil {
 		return fmt.Errorf("--referrer: %w", err)
 	}
 	return nil

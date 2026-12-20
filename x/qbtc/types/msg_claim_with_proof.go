@@ -36,14 +36,7 @@ func (m *MsgClaimWithProof) ValidateBasic() error {
 		return se.ErrInvalidAddress.Wrapf("invalid claimer address: %v", err)
 	}
 
-	// Validate optional receiver address when provided
-	if m.Receiver != "" {
-		if _, err := sdk.AccAddressFromBech32(m.Receiver); err != nil {
-			return se.ErrInvalidAddress.Wrapf("invalid receiver address: %v", err)
-		}
-	}
-
-	if err := ValidateReferrer(m.Referrer, m.Destination()); err != nil {
+	if err := ValidateReferrer(m.Referrer, m.Claimer); err != nil {
 		return err
 	}
 
@@ -118,15 +111,6 @@ func (m *MsgClaimWithProof) ValidateBasic() error {
 		return se.ErrInvalidRequest.Wrapf("pub_key_hash_sha256 is not valid hex: %v", err)
 	}
 	return nil
-}
-
-// Destination returns the address the claimed coins go to and the signed claim
-// message names: the receiver when set, otherwise the claimer.
-func (m *MsgClaimWithProof) Destination() string {
-	if m.Receiver != "" {
-		return m.Receiver
-	}
-	return m.Claimer
 }
 
 // ValidateReferrer checks the optional referrer of a claim sent to

@@ -22,7 +22,7 @@ const bitcoinSignedMessageMagic = "Bitcoin Signed Message:\n"
 //	qbtc-claim-v1|<chain-id>|<bitcoin address>|<destination qbtc address>[|<referrer qbtc address>]
 //
 // The Bitcoin address must be the string stored on the UTXO being claimed,
-// byte for byte. The destination is the receiver when set, else the claimer.
+// byte for byte. The destination is the claimer.
 // The referrer is optional and its field is left out entirely when there is
 // none, so a claim without a referrer signs the same four-field text as
 // signers that predate referrals. Signing the referrer stops anyone who relays

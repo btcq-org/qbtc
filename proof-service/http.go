@@ -27,12 +27,9 @@ type ProveRequest struct {
 	// UTXOs are the UTXOs to claim.
 	UTXOs []types.UTXORef `json:"utxos"`
 
-	// ClaimerAddress is the qbtc claimer address.
+	// ClaimerAddress is the qbtc address that receives the claimed coins. It
+	// is the destination named in the signed claim message.
 	ClaimerAddress string `json:"claimer_address"`
-
-	// ReceiverAddress optionally redirects the minted coins. When set, it is
-	// the destination named in the signed claim message instead of the claimer.
-	ReceiverAddress string `json:"receiver_address,omitempty"`
 
 	// ReferrerAddress optionally names the qbtc address that referred this
 	// claim. It is part of the signed claim message, so it must match what the
@@ -71,9 +68,6 @@ type ProveResponse struct {
 
 	// ClaimerAddress is the claimer address (echoed back).
 	ClaimerAddress string `json:"claimer_address"`
-
-	// ReceiverAddress is the receiver address (echoed back, may be empty).
-	ReceiverAddress string `json:"receiver_address,omitempty"`
 
 	// ReferrerAddress is the referrer address (echoed back, may be empty).
 	ReferrerAddress string `json:"referrer_address,omitempty"`

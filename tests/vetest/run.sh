@@ -775,13 +775,13 @@ claim_tx() { # claim_tx -> prints the DeliverTx code (or CHECK:<code>) of one su
 s9_claim() {
   [ "$WANT_ZK" = 1 ] || fail "ZK material was not prepared"
   ensure_drained
-  local dest claimer bal utxo_ent code1 code2 t_proof
+  local dest broadcaster bal utxo_ent code1 code2 t_proof
   mkdir -p "$OUT/claim"
   docker exec "$(cname 0)" qbtcd keys add vetest-claim-dest --keyring-backend test --home /qbtc_data/.qbtc --output json \
     > "$OUT/claim/dest_key.json" 2>/dev/null || true
   dest=$(docker exec "$(cname 0)" qbtcd keys show vetest-claim-dest -a --keyring-backend test --home /qbtc_data/.qbtc)
-  claimer=$(docker exec "$(cname 0)" qbtcd keys show validator0 -a --keyring-backend test --home /qbtc_data/.qbtc)
-  [ -n "$dest" ] && [ -n "$claimer" ] || fail "could not create the claim destination key"
+  broadcaster=$(docker exec "$(cname 0)" qbtcd keys show validator0 -a --keyring-backend test --home /qbtc_data/.qbtc)
+  [ -n "$dest" ] && [ -n "$broadcaster" ] || fail "could not create the claim destination key"
   bal=$(qq 0 bank balances "$dest" | jget - balances.0.amount 0)
   [ "$bal" = 0 ] || fail "fresh destination $dest unexpectedly holds $bal"
   utxo_ent=$(qq 0 qbtc utxo --txid "$CLAIM_TXID" --vout 0 | jget - utxo.entitled_amount 0)
@@ -790,7 +790,7 @@ s9_claim() {
 
   t_proof=$SECONDS
   "$CACHE/bin/zkprover" prove --tss-url "http://127.0.0.1:$TSS_PORT" --chain-id "$CHAIN_ID" \
-    --bitcoin-address "$CLAIM_BTC_ADDR" --claimer "$claimer" --receiver "$dest" --utxo "$CLAIM_TXID:0" \
+    --bitcoin-address "$CLAIM_BTC_ADDR" --claimer "$dest" --utxo "$CLAIM_TXID:0" \
     --setup-dir "$CACHE/zk/setup" -o "$NET/validator0/claim_msg.json" > "$OUT/claim/prove.log" 2>&1 \
     || fail "zkprover prove failed, see $OUT/claim/prove.log"
   detail "PLONK proof generated in $((SECONDS - t_proof))s"
