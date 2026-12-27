@@ -5,7 +5,7 @@ package abci
 import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // mutateInjectedMsg is the hook end-to-end tests use to make a validator

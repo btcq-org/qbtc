@@ -69,7 +69,7 @@ go test -tags=testing ./x/qbtc/zk/...
 Use the install script to set up a qbtc node on a server:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/btcq-org/qbtc/main/scripts/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/qbtc-net/qbtc/main/scripts/install.sh | bash
 ```
 
 The script will guide you through:
@@ -85,10 +85,10 @@ If you prefer to install manually or need a specific version:
 
 ```bash
 # Download specific version
-curl -sSL https://raw.githubusercontent.com/btcq-org/qbtc/main/scripts/install.sh | bash -s -- -v 1.0.7
+curl -sSL https://raw.githubusercontent.com/qbtc-net/qbtc/main/scripts/install.sh | bash -s -- -v 1.0.7
 
 # Or set version via environment variable
-QBTC_VERSION=1.0.7 bash -c "$(curl -sSL https://raw.githubusercontent.com/btcq-org/qbtc/main/scripts/install.sh)"
+QBTC_VERSION=1.0.7 bash -c "$(curl -sSL https://raw.githubusercontent.com/qbtc-net/qbtc/main/scripts/install.sh)"
 ```
 
 ### Post-Installation

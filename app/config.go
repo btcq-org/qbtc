@@ -1,8 +1,8 @@
 package app
 
 import (
-	"github.com/btcq-org/qbtc/common"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/common"
 )
 
 func init() {

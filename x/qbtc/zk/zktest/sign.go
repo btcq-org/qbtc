@@ -11,7 +11,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
 
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 )
 
 // SignClaim signs the claim message for (chainID, bitcoinAddress, qbtcAddress,

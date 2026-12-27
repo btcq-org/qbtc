@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"github.com/btcsuite/btcd/btcec/v2"
 	btcecdsa "github.com/btcsuite/btcd/btcec/v2/ecdsa"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 )
 
 // claimTarget is what the user is claiming, where the coins go and who

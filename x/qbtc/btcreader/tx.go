@@ -11,7 +11,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdktx "github.com/cosmos/cosmos-sdk/types/tx"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 var _ sdk.Tx = wInjectTx{}

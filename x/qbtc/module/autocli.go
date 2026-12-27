@@ -3,7 +3,7 @@ package module
 import (
 	autocliv1 "cosmossdk.io/api/cosmos/autocli/v1"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // AutoCLIOptions implements the autocli.HasAutoCLIConfig interface.

@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 	protov2 "google.golang.org/protobuf/proto"
 
-	"github.com/btcq-org/qbtc/constants"
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
-	"github.com/btcq-org/qbtc/x/qbtc/zk/zktest"
+	"github.com/qbtc-net/qbtc/constants"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk/zktest"
 )
 
 type msgsTx struct{ msgs []sdk.Msg }

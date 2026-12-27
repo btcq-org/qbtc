@@ -28,7 +28,7 @@ import (
 	genutilcli "github.com/cosmos/cosmos-sdk/x/genutil/client/cli"
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 
-	"github.com/btcq-org/qbtc/app"
+	"github.com/qbtc-net/qbtc/app"
 )
 
 func initRootCmd(

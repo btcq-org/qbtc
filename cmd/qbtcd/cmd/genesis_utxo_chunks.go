@@ -13,7 +13,7 @@ import (
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	"github.com/spf13/cobra"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // NewSetUtxoChunkHashesCmd returns `qbtcd genesis set-utxo-chunk-hashes`,

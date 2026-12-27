@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/btcq-org/qbtc/proof-service/config"
-	"github.com/btcq-org/qbtc/proof-service/metrics"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/constraint"
+	"github.com/qbtc-net/qbtc/proof-service/config"
+	"github.com/qbtc-net/qbtc/proof-service/metrics"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )

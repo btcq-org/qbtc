@@ -3,8 +3,8 @@ package types
 import (
 	"testing"
 
-	"github.com/btcq-org/qbtc/common"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/common"
 	"github.com/stretchr/testify/require"
 )
 

@@ -4,10 +4,10 @@ import (
 	"bytes"
 
 	errorsmod "cosmossdk.io/errors"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 type FreeClaimDecorator struct{}

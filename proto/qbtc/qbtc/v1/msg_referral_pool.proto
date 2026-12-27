@@ -5,7 +5,7 @@ import "amino/amino.proto";
 import "cosmos/msg/v1/msg.proto";
 import "cosmos_proto/cosmos.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 // MsgFundReferralPool moves coins from the reserve module account to the
 // referral pool. Only the governance authority can send it.

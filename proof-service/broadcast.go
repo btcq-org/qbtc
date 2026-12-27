@@ -8,9 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/proof-service/config"
-	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	cmtmldsa65 "github.com/cometbft/cometbft/crypto/mldsa65"
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/codec"
@@ -24,6 +21,9 @@ import (
 	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/proof-service/config"
+	qbtctypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )

@@ -10,7 +10,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/tx/signing"
 	"github.com/cosmos/cosmos-sdk/x/tx/signing/direct"
 
-	"github.com/btcq-org/qbtc/app/signmode"
+	"github.com/qbtc-net/qbtc/app/signmode"
 )
 
 func TestVultisigSignModeHandler(t *testing.T) {

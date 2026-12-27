@@ -7,8 +7,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 func validBtcBlockMsg() *types.MsgBtcBlock {

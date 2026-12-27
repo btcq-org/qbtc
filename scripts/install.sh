@@ -3,7 +3,7 @@ set -e
 
 # ========== DEFAULTS ==========
 DEFAULT_VERSION="1.0.22"
-GITHUB_REPO="btcq-org/qbtc"
+GITHUB_REPO="qbtc-net/qbtc"
 INSTALL_DIR="/usr/local/bin"
 QBTCD_HOME="$HOME/.qbtc"
 ARCH="linux-amd64"

@@ -19,7 +19,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
 )
 
 func init() {

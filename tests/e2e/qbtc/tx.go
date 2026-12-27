@@ -14,10 +14,10 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
-	qbtcclitestutil "github.com/btcq-org/qbtc/x/qbtc/client/testutil"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
-	"github.com/btcq-org/qbtc/x/qbtc/zk/zktest"
+	qbtcclitestutil "github.com/qbtc-net/qbtc/x/qbtc/client/testutil"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk/zktest"
 )
 
 // TestClaimWithProofCmd drives the `tx qbtc claim-with-proof` command through

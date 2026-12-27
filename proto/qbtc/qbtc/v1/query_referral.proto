@@ -4,7 +4,7 @@ package qbtc.qbtc.v1;
 import "gogoproto/gogo.proto";
 import "qbtc/qbtc/v1/type_referral.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 // QueryReferralStatsRequest asks for the referral totals of a qbtc address.
 message QueryReferralStatsRequest { string address = 1; }

@@ -11,7 +11,7 @@ import "qbtc/qbtc/v1/msg_update_param.proto";
 import "qbtc/qbtc/v1/msg_claim_with_proof.proto";
 import "qbtc/qbtc/v1/msg_referral_pool.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 // Msg defines the Msg service.
 service Msg {

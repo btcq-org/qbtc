@@ -16,8 +16,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/tx/signing"
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // FreeClaimDecorator runs before ValidateBasicDecorator, so it sees fee fields

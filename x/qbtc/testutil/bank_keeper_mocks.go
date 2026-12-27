@@ -4,9 +4,9 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/golang/mock/gomock"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 type MockBankKeeperRecorder struct {

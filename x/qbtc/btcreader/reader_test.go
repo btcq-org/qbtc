@@ -14,8 +14,8 @@ import (
 	"github.com/btcsuite/btcd/wire"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // fakeBitcoin is an in-memory Bitcoin node.

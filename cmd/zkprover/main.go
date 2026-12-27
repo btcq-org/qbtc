@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 	"github.com/spf13/cobra"
 )
 

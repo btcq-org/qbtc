@@ -5,13 +5,13 @@ import (
 	"crypto/sha256"
 	"fmt"
 
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"github.com/btcsuite/btcd/blockchain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/plonk"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 )
 
 // MinVerifyingKeySize is the minimum valid verifying key size.

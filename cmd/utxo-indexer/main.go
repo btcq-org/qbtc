@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/btcq-org/qbtc/bitcoin"
+	"github.com/qbtc-net/qbtc/bitcoin"
 )
 
 var (

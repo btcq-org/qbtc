@@ -14,8 +14,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/btcq-org/qbtc/bitcoin"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/bitcoin"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // BitcoinRPC is the part of the Bitcoin node RPC the reader uses.

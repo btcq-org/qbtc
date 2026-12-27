@@ -7,11 +7,6 @@ import (
 
 	"cosmossdk.io/core/address"
 	"cosmossdk.io/math"
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	module "github.com/btcq-org/qbtc/x/qbtc/module"
-	qbtctestutil "github.com/btcq-org/qbtc/x/qbtc/testutil"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	cryptoenc "github.com/cometbft/cometbft/crypto/encoding"
 	"github.com/cometbft/cometbft/crypto/mldsa65"
 	cmtprotocrypto "github.com/cometbft/cometbft/proto/tendermint/crypto"
@@ -25,6 +20,11 @@ import (
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/golang/mock/gomock"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	module "github.com/qbtc-net/qbtc/x/qbtc/module"
+	qbtctestutil "github.com/qbtc-net/qbtc/x/qbtc/testutil"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/stretchr/testify/assert"
 )
 

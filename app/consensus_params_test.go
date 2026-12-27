@@ -8,8 +8,8 @@ import (
 	"github.com/cometbft/cometbft/mempool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/constants"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/constants"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // CometBFT's mempool admits a transaction only if the gas it reports fits

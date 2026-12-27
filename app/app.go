@@ -39,12 +39,12 @@ import (
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
 	upgradekeeper "github.com/cosmos/cosmos-sdk/x/upgrade/keeper"
 
-	"github.com/btcq-org/qbtc/docs"
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
-	qbtcmodulekeeper "github.com/btcq-org/qbtc/x/qbtc/keeper"
-	qbtcabi "github.com/btcq-org/qbtc/x/qbtc/keeper/abci"
-	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	feegrantkeeper "github.com/cosmos/cosmos-sdk/x/feegrant/keeper"
+	"github.com/qbtc-net/qbtc/docs"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
+	qbtcmodulekeeper "github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	qbtcabi "github.com/qbtc-net/qbtc/x/qbtc/keeper/abci"
+	qbtctypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 
 	distrkeeper "github.com/cosmos/cosmos-sdk/x/distribution/keeper"
 )

@@ -3,12 +3,12 @@ package testutil
 import (
 	"encoding/hex"
 
-	"github.com/btcq-org/qbtc/common"
 	"github.com/cometbft/cometbft/crypto"
 	"github.com/cometbft/cometbft/crypto/mldsa65"
 	"github.com/cosmos/cosmos-sdk/crypto/codec"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
+	"github.com/qbtc-net/qbtc/common"
 )
 
 // MustGenPrivKey returns a fresh ML-DSA-65 consensus key, the only validator

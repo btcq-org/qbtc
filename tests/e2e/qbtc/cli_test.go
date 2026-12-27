@@ -9,7 +9,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/testutil/network"
 	"github.com/stretchr/testify/suite"
 
-	apptestutil "github.com/btcq-org/qbtc/app/testutil"
+	apptestutil "github.com/qbtc-net/qbtc/app/testutil"
 )
 
 // TestE2ETestSuite wires cosmos-sdk's testutil/network harness to our

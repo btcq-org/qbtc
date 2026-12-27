@@ -6,9 +6,9 @@ import (
 
 	errorsmod "cosmossdk.io/errors"
 	sdkmath "cosmossdk.io/math"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // FundReferralPool moves coins from the reserve to the referral pool.

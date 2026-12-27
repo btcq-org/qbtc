@@ -7,7 +7,7 @@ import "qbtc/qbtc/v1/type_utxo.proto";
 import "qbtc/qbtc/v1/query_params.proto";
 import "qbtc/qbtc/v1/type_referral.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 message mimir {
   string key = 1;

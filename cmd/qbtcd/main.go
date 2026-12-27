@@ -7,8 +7,8 @@ import (
 	clienthelpers "cosmossdk.io/client/v2/helpers"
 	svrcmd "github.com/cosmos/cosmos-sdk/server/cmd"
 
-	"github.com/btcq-org/qbtc/app"
-	"github.com/btcq-org/qbtc/cmd/qbtcd/cmd"
+	"github.com/qbtc-net/qbtc/app"
+	"github.com/qbtc-net/qbtc/cmd/qbtcd/cmd"
 )
 
 func main() {

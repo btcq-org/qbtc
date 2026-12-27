@@ -10,7 +10,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/mempool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // gasTx is a regular transaction that declares a gas limit.

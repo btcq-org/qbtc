@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/btcsuite/btcd/btcjson"
 	protoio "github.com/cosmos/gogoproto/io"
+	qbtctypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/syndtr/goleveldb/leveldb"

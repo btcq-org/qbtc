@@ -16,8 +16,8 @@ import (
 	protoio "github.com/cosmos/gogoproto/io"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/x/qbtc/module"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/module"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 func TestSetUtxoChunkHashesCmd(t *testing.T) {

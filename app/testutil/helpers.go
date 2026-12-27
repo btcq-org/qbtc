@@ -16,7 +16,7 @@ import (
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	moduletestutil "github.com/cosmos/cosmos-sdk/types/module/testutil"
 
-	"github.com/btcq-org/qbtc/app"
+	"github.com/qbtc-net/qbtc/app"
 )
 
 // NewTestNetworkFixture returns a TestFixture for cosmos-sdk's testutil/network

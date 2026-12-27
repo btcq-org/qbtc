@@ -1,9 +1,9 @@
 package cmd
 
 import (
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
 	cmtcfg "github.com/cometbft/cometbft/config"
 	serverconfig "github.com/cosmos/cosmos-sdk/server/config"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
 )
 
 // initCometBFTConfig helps to override default CometBFT Config values.
