@@ -160,6 +160,7 @@ Background:
 | `x/qbtc/zk/` | ZK proof system: ownership circuit, BIP-137 claim message, PLONK verifier, trusted setup |
 | `x/qbtc/btcreader/` | In-process Bitcoin reader and vote-extension handling inside the validator node |
 | `bitcoin/` | Bitcoin RPC client for UTXO indexing |
+| `crypto/pqhd/` | PQHD derivation of ML-DSA-65 account keys from a mnemonic |
 | `cmd/zkprover/` | CLI tool users run to generate proofs locally |
 | `cmd/proof-service/` | HTTP service wrapper around zkprover for remote proof generation |
 
@@ -191,6 +192,8 @@ Upstream `cosmos-sdk` v0.55 and `cometbft` v0.40, no forks. See `go.mod` for exa
 
 The chain accepts **ML-DSA-65 keys only**, for validator consensus keys (`consensus_params.validator.pub_key_types = ["ml_dsa_65"]`, checked by staking, by CometBFT and at InitChain by `app/genesis_guard.go`; `app/validator_key_types.go` refuses a transaction that changes the list and writes it back at the end of any block that changed it) and for account keys (`app/sig_gas_consumer.go` rejects every other pubkey type, including multisig; the CLI keyring only creates `ml_dsa_65` keys). `qbtcd init` and `qbtcd keys add` default to it.
 
+New account keys are derived from the mnemonic with PQHD (`crypto/pqhd`). The SDK's own derivation uses the secp256k1 private key as the ML-DSA seed, so it is not quantum-safe; it is kept only for `keys add --recover --legacy-bip44`, because accounts created before PQHD can only be recovered with it. See `docs/ACCOUNT_KEY_DERIVATION.md`.
+
 A signer may also use the `vultisig` sign mode (`mode_info.single.mode = 1000`), which signs SHA-256 of the `SIGN_MODE_DIRECT` SignDoc; see `app/signmode`.
 
 CosmWasm, IBC and tokenfactory are not wired in v1. They are planned to be added later through a governance software upgrade (see `app/upgrades.go`) once wasmd and ibc-go release on SDK v0.55.
@@ -198,4 +201,5 @@ CosmWasm, IBC and tokenfactory are not wired in v1. They are planned to be added
 ## Further Reading
 
 - `docs/ZK_SYSTEM.md` — detailed ZK circuit spec, constraint counts, and security model
+- `docs/ACCOUNT_KEY_DERIVATION.md` — how account keys are derived and recovered
 - `genesis.md` — genesis configuration

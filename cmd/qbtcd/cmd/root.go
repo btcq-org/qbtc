@@ -114,9 +114,9 @@ func ProvideClientContext(
 }
 
 // mlDsa65OnlyKeyring restricts every keyring the CLI opens to ML-DSA-65 keys,
-// the only account key type the chain accepts. Ledger devices sign secp256k1
-// only, so they are not supported.
+// the only account key type the chain accepts, derived as accountKeyAlgo does.
+// Ledger devices sign secp256k1 only, so they are not supported.
 func mlDsa65OnlyKeyring(o *keyring.Options) {
-	o.SupportedAlgos = keyring.SigningAlgoList{hd.MlDsa65}
+	o.SupportedAlgos = keyring.SigningAlgoList{accountKeyAlgo{hd.MlDsa65}}
 	o.SupportedAlgosLedger = nil
 }

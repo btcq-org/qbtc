@@ -6,7 +6,9 @@
 ## the chain accepts ML-DSA-65 keys only: `init` writes
 ## consensus_params.validator.pub_key_types = ["ml_dsa_65"] and creates an
 ## ML-DSA-65 consensus key, and `keys add` creates ML-DSA-65 account keys
-## (both are the defaults; --consensus-key-algo / --algo accept nothing else)
+## (both are the defaults; --consensus-key-algo / --algo accept nothing else).
+## `keys add` derives them with PQHD; recovering one needs --recover --pqhd
+## (see docs/ACCOUNT_KEY_DERIVATION.md)
 ./qbtcd init qbtc --chain-id qbtc-testnet --consensus-key-algo ml_dsa_65
 ./qbtcd keys add qbtc-init-validator --algo ml_dsa_65
 ## init also writes consensus_params.block.max_gas = 100000000 and

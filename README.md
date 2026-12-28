@@ -121,6 +121,7 @@ After installation, configure your node:
 ## Documentation
 
 - [ZK Proof System Technical Specification](docs/ZK_SYSTEM.md) - Detailed documentation of the zero-knowledge proof system
+- [Account Key Derivation](docs/ACCOUNT_KEY_DERIVATION.md) - How account keys are derived from a mnemonic, and how to recover them
 
 ## Project Structure
 
