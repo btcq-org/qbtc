@@ -121,6 +121,7 @@ After installation, configure your node:
 ## Documentation
 
 - [ZK Proof System Technical Specification](docs/ZK_SYSTEM.md) - Detailed documentation of the zero-knowledge proof system
+- [Genesis UTXO snapshot](docs/UTXO_SNAPSHOT.md) - How `utxo-indexer` builds `genesis.bin` and what to check before publishing it
 
 ## Project Structure
 

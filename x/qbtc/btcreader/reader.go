@@ -100,7 +100,7 @@ func (rd *Reader) Start(lastProcessed LastProcessedFunc) error {
 			RPCUser:  rd.cfg.BitcoinRPCUser,
 			Password: rd.cfg.BitcoinRPCPassword,
 			Timeout:  rd.cfg.RPCTimeout,
-		}, nil)
+		})
 		if err != nil {
 			return fmt.Errorf("failed to create bitcoin client: %w", err)
 		}
