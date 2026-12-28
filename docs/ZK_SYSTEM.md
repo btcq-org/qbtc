@@ -120,7 +120,7 @@ The signed message is an ordinary BIP-137 "Bitcoin Signed Message", so any walle
 
 3. **Proof Generation**: zkprover recovers the public key from the signature and creates a PLONK proof with private inputs (signature, public key) and only two public inputs: `MessageHash` (the BIP-137 digest) and `PubKeyHashSHA256` (SHA256 of the SEC-compressed pubkey). The chain ID, Bitcoin address and destination are *not* circuit public inputs — they bind to the proof via `MessageHash`, which the verifier re-derives.
 
-4. **On-chain Verification**: Handler rebuilds the claim text from the chain ID, the UTXO's stored Bitcoin address, the destination (receiver or claimer) and the optional referrer, computes its BIP-137 digest as `MessageHash`, natively checks `RIPEMD160(PubKeyHashSHA256) == Hash160(address)`, and verifies the PLONK proof against the two public inputs.
+4. **On-chain Verification**: Handler rebuilds the claim text from the chain ID, the UTXO's stored Bitcoin address, the destination (the claimer) and the optional referrer, computes its BIP-137 digest as `MessageHash`, natively checks `RIPEMD160(PubKeyHashSHA256) == Hash160(address)`, and verifies the PLONK proof against the two public inputs.
 
 5. **Claim Execution**: Tokens minted to claimer, UTXO marked as claimed, and the referrer (if any) paid from the referral pool (see Section 5.5)
 
@@ -289,7 +289,7 @@ qbtc-claim-v1|<chain-id>|<bitcoin address>|<destination qbtc address>[|<referrer
 | Version         | `qbtc-claim-v1`                              | `ClaimMessageVersion`                           |
 | Chain ID        | `qbtc-1`                                     | `sdk.Context.ChainID()`                         |
 | Bitcoin address | `bc1q4wr4k0uwzryx9jyss3tsd60gaulpxaggzm3mnc` | `MsgClaimWithProof.bitcoin_address`, which must equal `UTXO.ScriptPubKey.Address` byte for byte |
-| Destination     | `qbtc1...`                                   | `MsgClaimWithProof.receiver`, else `.claimer`   |
+| Destination     | `qbtc1...`                                   | `MsgClaimWithProof.claimer`                     |
 | Referrer        | `qbtc1...`, optional                         | `MsgClaimWithProof.referrer`                    |
 
 The referrer is optional. Without one its field is left out entirely, so the text is the four-field `qbtc-claim-v1|qbtc-1|bc1q...|qbtc1...` that signers used before referrals existed; with one it is `qbtc-claim-v1|qbtc-1|bc1q...|qbtc1...|qbtc1...`. No address alphabet (base58, bech32) contains `|`, and a Bitcoin address never starts with the qbtc bech32 prefix, so the text parses unambiguously even if the chain ID contains `|`: it ends in a referrer exactly when its last two fields are both qbtc addresses.
@@ -462,11 +462,11 @@ The verifier is a thread-safe singleton initialized once from genesis. After ini
 The handler:
 
 1. Takes the Bitcoin address from the message (`bitcoin_address`) and checks that one listed UTXO is at that address, unclaimed and has enough confirmations
-2. Resolves the destination (receiver when set, otherwise claimer)
+2. Takes the destination from the message (`claimer`)
 3. Calls the global verifier with the chain ID, the address, the destination, the referrer and the supplied `pub_key_hash_sha256`
 4. On success, claims the listed UTXOs whose stored address equals that string by minting tokens, zeroing EntitledAmount and recording the referrer on each UTXO. UTXOs of the same key at its other address type are skipped, because the signature does not name them
 5. If the claim names a referrer, pays the referral rewards (Section 5.5)
-6. Emits a `claim_with_proof` event. Its `broadcaster` attribute is the transaction's signer and `receiver` is the address that was paid. The message's `claimer` field is not in the event: when a receiver is set, nothing binds it
+6. Emits a `claim_with_proof` event. Its `broadcaster` attribute is the transaction's signer and `claimer` is the address that was paid
 
 ---
 
@@ -515,7 +515,7 @@ All three are computationally infeasible.
 **Argument**:
 
 1. Proof commits to `MessageHash`, which the verifier re-derives from the claim text naming the destination address
-2. If an attacker submits with a different claimer, receiver or referrer, the re-derived `MessageHash` won't match the one committed in the proof
+2. If an attacker submits with a different claimer or referrer, the re-derived `MessageHash` won't match the one committed in the proof
 3. Proof verification fails
 
 #### 9.2.4 Replay Resistance
@@ -561,7 +561,7 @@ All three are computationally infeasible.
 
 A free claim transaction (only `MsgClaimWithProof`, no fee) is checked by `ClaimProofDecorator` in the ante handler, after its signature:
 
-- **CheckTx, simulation and FinalizeBlock:** claims are enabled, one referenced UTXO exists, is unclaimed, has an address and has `MinUtxoConfirmationBlocks` confirmations, and the PLONK proof verifies (about 3 ms). A claim that fails never enters the mempool, and none of its ante writes, such as the sequence increment, are kept. The signer (the broadcaster) must already have an account; the claimed coins go to the claimer or receiver, whose account the bank send creates. FinalizeBlock verifies again because a proposer can include transactions that never passed an honest mempool; the message handler then skips its own verification.
+- **CheckTx, simulation and FinalizeBlock:** claims are enabled, one referenced UTXO exists, is unclaimed, has an address and has `MinUtxoConfirmationBlocks` confirmations, and the PLONK proof verifies (about 3 ms). A claim that fails never enters the mempool, and none of its ante writes, such as the sequence increment, are kept. The signer (the broadcaster) must already have an account; the claimed coins go to the claimer, whose account the bank send creates. FinalizeBlock verifies again because a proposer can include transactions that never passed an honest mempool; the message handler then skips its own verification.
 - **ReCheckTx:** the state checks only, so a claim whose UTXOs an earlier block claimed leaves the mempool. A proof's validity cannot change, and re-verifying a full mempool after every block would take seconds. It cannot change because every input of the verification is either in the transaction (the Bitcoin address in `bitcoin_address`, the destination, the referrer and `pub_key_hash_sha256`) or fixed for the chain (the chain ID and the verifying key). The address is not derived from the listed UTXOs, so a block that claims, spends or adds a UTXO cannot move a claim to another holder's address.
 - **CheckTx and ReCheckTx, dry run:** after those checks the message handler runs on a copy of the state, which is then dropped. A claim can pass every check and still fail in the message handler, for example when its destination is a module account the bank refuses to send to, or when the handler runs out of gas, as with a 255-byte destination and referrer. In a block such a claim would pay nothing, leave its UTXOs unclaimed and be valid again for the next block, so it never enters the mempool. The handler gets the gas the transaction has left after the ante handler, which is what it has in a block, since `ClaimProofDecorator` is the last ante decorator and the post handler charges nothing. That gas is metered separately and not charged to the transaction, whose limit pays for one execution. Block execution does not repeat the dry run, because the handler runs next. If the state changes between CheckTx and the block, a claim right at its limit can still run out of gas once; the next ReCheckTx sees the new state and drops it.
 
@@ -687,7 +687,7 @@ zkprover prove --chain-id qbtc-1 --bitcoin-address bc1q... --claimer qbtc1... \
 qbtcd tx qbtc claim-with-proof claim.json --from <key>
 ```
 
-Add `--receiver qbtc1...` to both commands to send the coins elsewhere, and `--referrer qbtc1...` to both to name who referred the claim. The address must be given exactly as the chain stores it on the UTXO (`qbtcd q qbtc utxo`).
+The coins go to the `--claimer` address, whichever key broadcasts the claim. Add `--referrer qbtc1...` to both commands to name who referred the claim. The address must be given exactly as the chain stores it on the UTXO (`qbtcd q qbtc utxo`).
 
 ### A.2 With a TSS/MPC Signer
 

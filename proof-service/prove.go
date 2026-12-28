@@ -76,18 +76,14 @@ func (s *Service) generateProof(ctx context.Context, req ProveRequest) (*ProveRe
 	if req.ChainID != "" {
 		chainID = req.ChainID
 	}
-	destination := req.ClaimerAddress
-	if req.ReceiverAddress != "" {
-		destination = req.ReceiverAddress
-	}
-	if err := qbtctypes.ValidateReferrer(req.ReferrerAddress, destination); err != nil {
+	if err := qbtctypes.ValidateReferrer(req.ReferrerAddress, req.ClaimerAddress); err != nil {
 		return nil, http.StatusBadRequest, &ErrorResponse{
-			Error:   "referrer_address must be a canonical qbtc address other than the destination",
+			Error:   "referrer_address must be a canonical qbtc address other than claimer_address",
 			Code:    "INVALID_REFERRER",
 			Details: err.Error(),
 		}
 	}
-	messageText := zk.ClaimMessageText(chainID, req.BitcoinAddress, destination, req.ReferrerAddress)
+	messageText := zk.ClaimMessageText(chainID, req.BitcoinAddress, req.ClaimerAddress, req.ReferrerAddress)
 	digest := zk.BitcoinSignedMessageDigest(messageText)
 	s.logger.Info().Str("message", messageText).Msg("claim message")
 
@@ -143,7 +139,6 @@ func (s *Service) generateProof(ctx context.Context, req ProveRequest) (*ProveRe
 		BitcoinAddress:   req.BitcoinAddress,
 		UTXOs:            req.UTXOs,
 		ClaimerAddress:   req.ClaimerAddress,
-		ReceiverAddress:  req.ReceiverAddress,
 		ReferrerAddress:  req.ReferrerAddress,
 	}
 

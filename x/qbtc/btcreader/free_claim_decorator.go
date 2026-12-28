@@ -21,8 +21,8 @@ func NewFreeClaimDecorator() FreeClaimDecorator {
 // the claim, whatever gas the transaction declares. A free claim larger than
 // types.FreeClaimMaxTxBytes is rejected, so the ante handler's charge for its
 // bytes cannot use up the gas its message handler needs. The signer must
-// already have an account: the claimed coins go to the claimer or receiver,
-// whose account the bank send creates, and a first-time claimer's transaction
+// already have an account: the claimed coins go to the claimer, whose
+// account the bank send creates, and a first-time claimer's transaction
 // is signed by an existing broadcaster such as the proof service. Must be
 // placed after SetUpContextDecorator so the gas meter override takes effect for
 // all downstream decorators.

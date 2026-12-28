@@ -52,16 +52,7 @@ func (k Keeper) resolveClaim(ctx sdk.Context, msg *types.MsgClaimWithProof) (*re
 	if err != nil {
 		return nil, sdkerror.ErrInvalidAddress.Wrapf("invalid claimer address: %v", err)
 	}
-	// The receiver overrides the claimer when set.
 	claim := &resolvedClaim{recipient: claimerAddr, recipientBech32: msg.Claimer}
-	if msg.Receiver != "" {
-		receiverAddr, err := sdk.AccAddressFromBech32(msg.Receiver)
-		if err != nil {
-			return nil, sdkerror.ErrInvalidAddress.Wrapf("invalid receiver address: %v", err)
-		}
-		claim.recipient = receiverAddr
-		claim.recipientBech32 = msg.Receiver
-	}
 	// The optional referrer; ValidateBasic has checked it is canonical and not
 	// the destination.
 	if msg.Referrer != "" {

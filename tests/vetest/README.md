@@ -119,7 +119,7 @@ On the first run `zkprover setup` downloads the Hermez 2^21 powers-of-tau file
 (gitignored) and reused. The key is a production-setup key, as genesis
 validation requires. The proof is generated on the host (about half a minute
 on a many-core machine) and the claim is broadcast from validator 0's key (the
-ante handler waives the fee) with the fresh address as `receiver`.
+ante handler waives the fee) with the fresh address as `claimer`.
 
 ## Claiming your own UTXOs
 

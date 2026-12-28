@@ -39,9 +39,8 @@ message MsgClaimWithProof {
   // public input to the ZK circuit; the handler natively verifies
   // RIPEMD160(pub_key_hash_sha256) matches the UTXO's Bitcoin address hash.
   string pub_key_hash_sha256 = 4;
-  // Optional. If set, minted tokens are sent to this address instead of
-  // claimer. The signed claim message must name this address as destination.
-  string receiver = 5;
+  reserved 5;
+  reserved "receiver";
   // The cosmos tx signer. For direct claims this equals claimer; for
   // proof-service broadcasts this is the service's broadcast key address.
   string broadcaster = 6;

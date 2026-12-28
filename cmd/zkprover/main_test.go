@@ -23,7 +23,6 @@ func TestClaimMsgJSON_RoundTripsThroughChainCodec(t *testing.T) {
 		chainID:        "qbtc-1",
 		bitcoinAddress: "bc1q4wr4k0uwzryx9jyss3tsd60gaulpxaggzm3mnc",
 		claimer:        "qbtc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpz7s0q",
-		receiver:       "qbtc1receiver",
 		referrer:       "qbtc1referrer",
 		utxos: []types.UTXORef{
 			{Txid: "0000000000000000000000000000000000000000000000000000000000000001", Vout: 0},
@@ -50,10 +49,8 @@ func TestClaimMsgJSON_RoundTripsThroughChainCodec(t *testing.T) {
 func TestClaimTarget_Message(t *testing.T) {
 	target := claimTarget{chainID: "qbtc-1", bitcoinAddress: "bc1qaddr", claimer: "qbtc1claimer"}
 	require.Equal(t, "qbtc-claim-v1|qbtc-1|bc1qaddr|qbtc1claimer", target.messageText())
-	target.receiver = "qbtc1receiver"
-	require.Equal(t, "qbtc-claim-v1|qbtc-1|bc1qaddr|qbtc1receiver", target.messageText())
 	target.referrer = "qbtc1referrer"
-	require.Equal(t, "qbtc-claim-v1|qbtc-1|bc1qaddr|qbtc1receiver|qbtc1referrer", target.messageText())
+	require.Equal(t, "qbtc-claim-v1|qbtc-1|bc1qaddr|qbtc1claimer|qbtc1referrer", target.messageText())
 }
 
 func TestParseUTXORef(t *testing.T) {

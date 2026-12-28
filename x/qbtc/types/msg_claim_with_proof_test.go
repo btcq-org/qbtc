@@ -19,9 +19,9 @@ import (
 // This is the address format expected by sdk.AccAddressFromBech32
 const validBech32Address = "qbtc1ddffch4l0ynyd8v4q05j9chzqf7dl2pvz9knds"
 
-// makeValidReceiverAddress returns a valid bech32 address distinct from validBech32Address.
+// makeOtherValidAddress returns a valid bech32 address distinct from validBech32Address.
 // Must be called after the bech32 prefix has been configured in the SDK.
-func makeValidReceiverAddress() string {
+func makeOtherValidAddress() string {
 	addr := sdk.AccAddress([]byte{
 		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a,
 		0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14,
@@ -139,7 +139,7 @@ func TestMsgClaimWithProof_ValidateBasic(t *testing.T) {
 			msg: &MsgClaimWithProof{
 				BitcoinAddress:   validBitcoinAddress,
 				Claimer:          validBech32Address,
-				Broadcaster:      makeValidReceiverAddress(),
+				Broadcaster:      makeOtherValidAddress(),
 				Utxos:            []UTXORef{{Txid: validBitcoinTxID, Vout: 0}},
 				PubKeyHashSha256: makeValidPubKeyHashSHA256(),
 				Proof:            makeValidProof(),
@@ -173,33 +173,6 @@ func TestMsgClaimWithProof_ValidateBasic(t *testing.T) {
 				Proof:            makeValidProof(),
 			},
 			expectErr: false,
-		},
-		{
-			name: "valid message - with receiver",
-			msg: &MsgClaimWithProof{
-				BitcoinAddress:   validBitcoinAddress,
-				Claimer:          validBech32Address,
-				Broadcaster:      validBech32Address,
-				Receiver:         makeValidReceiverAddress(),
-				Utxos:            []UTXORef{{Txid: validBitcoinTxID, Vout: 0}},
-				PubKeyHashSha256: makeValidPubKeyHashSHA256(),
-				Proof:            makeValidProof(),
-			},
-			expectErr: false,
-		},
-		{
-			name: "invalid receiver address",
-			msg: &MsgClaimWithProof{
-				BitcoinAddress:   validBitcoinAddress,
-				Claimer:          validBech32Address,
-				Broadcaster:      validBech32Address,
-				Receiver:         "not-a-valid-bech32",
-				Utxos:            []UTXORef{{Txid: validBitcoinTxID, Vout: 0}},
-				PubKeyHashSha256: makeValidPubKeyHashSHA256(),
-				Proof:            makeValidProof(),
-			},
-			expectErr: true,
-			errMsg:    "invalid receiver address",
 		},
 		{
 			name: "missing broadcaster",
@@ -460,15 +433,13 @@ func TestMsgClaimWithProof_ValidateBasic(t *testing.T) {
 
 func TestMsgClaimWithProof_ValidateBasic_Referrer(t *testing.T) {
 	sdk.GetConfig().SetBech32PrefixForAccount(common.AccountAddressPrefix, common.AccountAddressPrefix+sdk.PrefixPublic)
-	receiver := makeValidReceiverAddress()
 	referrer := sdk.AccAddress(make([]byte, 20)).String()
 
-	newMsg := func(receiver, referrer string) *MsgClaimWithProof {
+	newMsg := func(referrer string) *MsgClaimWithProof {
 		return &MsgClaimWithProof{
 			BitcoinAddress:   validBitcoinAddress,
 			Claimer:          validBech32Address,
 			Broadcaster:      validBech32Address,
-			Receiver:         receiver,
 			Referrer:         referrer,
 			Utxos:            []UTXORef{{Txid: validBitcoinTxID, Vout: 0}},
 			PubKeyHashSha256: makeValidPubKeyHashSHA256(),
@@ -478,23 +449,19 @@ func TestMsgClaimWithProof_ValidateBasic_Referrer(t *testing.T) {
 
 	testCases := []struct {
 		name     string
-		receiver string
 		referrer string
 		errMsg   string
 	}{
-		{name: "no referrer", receiver: "", referrer: ""},
-		{name: "referrer distinct from claimer", receiver: "", referrer: referrer},
-		{name: "referrer distinct from receiver", receiver: receiver, referrer: referrer},
-		{name: "referrer may be the claimer when coins go to a receiver", receiver: receiver, referrer: validBech32Address},
+		{name: "no referrer", referrer: ""},
+		{name: "referrer distinct from claimer", referrer: referrer},
 		{name: "referrer is not bech32", referrer: "not-an-address", errMsg: "invalid referrer address"},
 		{name: "referrer has the wrong prefix", referrer: "cosmos1ddffch4l0ynyd8v4q05j9chzqf7dl2pvz9knds", errMsg: "invalid referrer address"},
 		{name: "referrer spelled in upper case", referrer: strings.ToUpper(referrer), errMsg: "canonical"},
 		{name: "referrer is the claimer destination", referrer: validBech32Address, errMsg: "referrer cannot be the claim destination"},
-		{name: "referrer is the receiver destination", receiver: receiver, referrer: receiver, errMsg: "referrer cannot be the claim destination"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := newMsg(tc.receiver, tc.referrer).ValidateBasic()
+			err := newMsg(tc.referrer).ValidateBasic()
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 				return
@@ -502,9 +469,4 @@ func TestMsgClaimWithProof_ValidateBasic_Referrer(t *testing.T) {
 			require.ErrorContains(t, err, tc.errMsg)
 		})
 	}
-}
-
-func TestMsgClaimWithProof_Destination(t *testing.T) {
-	require.Equal(t, "claimer", (&MsgClaimWithProof{Claimer: "claimer"}).Destination())
-	require.Equal(t, "receiver", (&MsgClaimWithProof{Claimer: "claimer", Receiver: "receiver"}).Destination())
 }

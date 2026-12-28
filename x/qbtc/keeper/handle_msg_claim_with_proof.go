@@ -132,13 +132,13 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 	}
 
 	// The event names the two addresses the claim authenticates: the
-	// broadcaster signed the tx and the receiver is the destination the proof
-	// covers. msg.Claimer is neither when a receiver is set.
+	// broadcaster signed the tx and the claimer is the destination the proof
+	// covers.
 	sdkCtx.EventManager().EmitEvent(
 		sdk.NewEvent(
 			"claim_with_proof",
 			sdk.NewAttribute("broadcaster", msg.Broadcaster),
-			sdk.NewAttribute("receiver", recipientBech32),
+			sdk.NewAttribute("claimer", recipientBech32),
 			sdk.NewAttribute("referrer", msg.Referrer),
 			sdk.NewAttribute("btc_address", provenBtcAddress),
 			sdk.NewAttribute("utxos_claimed", fmt.Sprintf("%d", len(claimableUTXOs))),
@@ -149,7 +149,7 @@ func (s *msgServer) ClaimWithProof(ctx context.Context, msg *types.MsgClaimWithP
 
 	sdkCtx.Logger().Info("batch claimed with proof",
 		"broadcaster", msg.Broadcaster,
-		"receiver", recipientBech32,
+		"claimer", recipientBech32,
 		"referrer", msg.Referrer,
 		"btc_address", provenBtcAddress,
 		"utxos_claimed", len(claimableUTXOs),

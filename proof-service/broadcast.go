@@ -138,7 +138,6 @@ func (b *Broadcaster) BroadcastClaim(ctx context.Context, resp *ProveResponse) (
 		Utxos:            resp.UTXOs,
 		Proof:            resp.Proof,
 		PubKeyHashSha256: resp.PubKeyHashSHA256,
-		Receiver:         resp.ReceiverAddress,
 		Referrer:         resp.ReferrerAddress,
 	}
 
