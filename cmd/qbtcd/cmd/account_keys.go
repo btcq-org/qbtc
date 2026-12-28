@@ -36,12 +36,20 @@ const (
 
 // keysAddHelp is the SDK's `keys add` help without its multisig parts.
 const keysAddHelp = `Derive a new private key and encrypt to disk.
-Optionally specify a BIP39 mnemonic, a BIP39 passphrase to further secure the mnemonic,
-and a bip32 HD path to derive a specific account. The key will be stored under the given name
-and encrypted with the given password. The only input that is required is the encryption password.
+The key will be stored under the given name and encrypted with the given password.
+The only input that is required is the encryption password.
 
-If run with -i, it will prompt the user for BIP44 path, BIP39 mnemonic, and passphrase.
-The flag --recover allows one to recover a key from a seed passphrase.
+New keys are derived from a 24-word BIP39 mnemonic with PQHD. Use --account and --index
+to derive a specific account.
+
+If run with -i, it will prompt the user for a BIP39 mnemonic and passphrase.
+The flag --recover allows one to recover a key from its mnemonic. It needs to know how the
+key was derived, because the two ways give different addresses:
+
+	--pqhd          keys created by this or a later version of qbtcd
+	--legacy-bip44  keys created by earlier versions, which did not have the --pqhd flag
+
+If you do not know, run both with --dry-run and compare the addresses.
 If run with --dry-run, a key would be generated (or recovered) but not stored to the
 local keystore.
 Use the --pubkey flag to add an ML-DSA-65 public key to the keystore without its private key.
@@ -49,7 +57,7 @@ Use the --pubkey flag to add an ML-DSA-65 public key to the keystore without its
 Use the --source flag to import mnemonic from a file in recover or interactive mode.
 Example:
 
-	keys add testing --recover --source ./mnemonic.txt
+	keys add testing --recover --pqhd --source ./mnemonic.txt
 `
 
 var errMultisigNotSupported = errors.New("multisig keys are not supported: the chain accepts transactions from single ML-DSA-65 keys only, " +
@@ -68,7 +76,8 @@ func requireMlDsa65AccountKey(pk cryptotypes.PubKey) error {
 // key the chain does not accept:
 //   - `keys add` defaults to ml_dsa_65, refuses --multisig, and takes --pubkey
 //     only for an ML-DSA-65 key (--pubkey-base64 is read as the --key-type
-//     key, which the keyring limits to ml_dsa_65);
+//     key, which the keyring limits to ml_dsa_65). See chooseKeyDerivation
+//     for how it derives a key;
 //   - `keys import` stores an armored key only if it is ML-DSA-65;
 //   - `keys show` does not build a multisig address from several keys;
 //   - `keys migrate`, for amino keyrings older than this chain, is removed.
@@ -80,6 +89,8 @@ func keysCommands() *cobra.Command {
 			setFlagDefault(sub, flags.FlagKeyType, string(hd.MlDsa65Type))
 			hideFlags(sub, flagMultisig, flagMultisigThreshold, flagNoSort)
 			sub.Long = keysAddHelp
+			addKeyDerivationFlags(sub)
+			wrapRunE(sub, chooseKeyDerivation)
 			wrapRunE(sub, refuseUnusableNewKey)
 		case "import":
 			sub.RunE = importMlDsa65Key
