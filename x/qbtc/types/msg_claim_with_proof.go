@@ -7,8 +7,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	se "github.com/cosmos/cosmos-sdk/types/errors"
 
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 )
 
 // Hash160Length is the length of a Bitcoin Hash160 (RIPEMD160(SHA256(pubkey))).

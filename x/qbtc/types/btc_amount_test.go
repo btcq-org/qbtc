@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/stretchr/testify/require"
 )
 

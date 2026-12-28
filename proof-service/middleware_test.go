@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
+	"github.com/qbtc-net/qbtc/proof-service/metrics"
 )
 
 func testMetrics() *metrics.Metrics { return metrics.NewMetrics() }

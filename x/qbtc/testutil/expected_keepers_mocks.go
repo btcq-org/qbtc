@@ -5,11 +5,11 @@ import (
 	"reflect"
 
 	"cosmossdk.io/math"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	cmtprotocrypto "github.com/cometbft/cometbft/proto/tendermint/crypto"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/golang/mock/gomock"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 type MockStakingKeeperRecorder struct {

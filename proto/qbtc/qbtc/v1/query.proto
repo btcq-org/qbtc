@@ -9,7 +9,7 @@ import "qbtc/qbtc/v1/query_params.proto";
 import "qbtc/qbtc/v1/query_last_processed.proto";
 import "qbtc/qbtc/v1/query_utxo.proto";
 import "qbtc/qbtc/v1/query_referral.proto";
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 // Query defines the gRPC querier service.
 service Query {

@@ -18,10 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 	protov2 "google.golang.org/protobuf/proto"
 
-	"github.com/btcq-org/qbtc/constants"
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
-	"github.com/btcq-org/qbtc/x/qbtc/module"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/constants"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
+	"github.com/qbtc-net/qbtc/x/qbtc/module"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 const (

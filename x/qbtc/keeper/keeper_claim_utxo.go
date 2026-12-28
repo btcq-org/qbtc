@@ -3,8 +3,8 @@ package keeper
 import (
 	"context"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // ClaimUTXO claims a UTXO.

@@ -2,7 +2,7 @@ package app
 
 import (
 	// import for side-effects (custom tx config)
-	_ "github.com/btcq-org/qbtc/app/config"
+	_ "github.com/qbtc-net/qbtc/app/config"
 
 	// sdk modules
 	runtimev1alpha1 "cosmossdk.io/api/cosmos/app/runtime/v1alpha1"
@@ -22,9 +22,6 @@ import (
 	txconfigv1 "cosmossdk.io/api/cosmos/tx/config/v1"
 	upgrademodulev1 "cosmossdk.io/api/cosmos/upgrade/module/v1"
 	"cosmossdk.io/depinject/appconfig"
-	"github.com/btcq-org/qbtc/common"
-	_ "github.com/btcq-org/qbtc/x/qbtc/module"
-	qbtcmoduletypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/cosmos/cosmos-sdk/runtime"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	_ "github.com/cosmos/cosmos-sdk/x/auth/vesting" // import for side-effects
@@ -51,6 +48,9 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	_ "github.com/cosmos/cosmos-sdk/x/upgrade" // import for side-effects
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	"github.com/qbtc-net/qbtc/common"
+	_ "github.com/qbtc-net/qbtc/x/qbtc/module"
+	qbtcmoduletypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 var (

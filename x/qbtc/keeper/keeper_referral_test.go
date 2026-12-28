@@ -9,12 +9,12 @@ import (
 
 	errorsmod "cosmossdk.io/errors"
 	sdkmath "cosmossdk.io/math"
-	"github.com/btcq-org/qbtc/constants"
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/golang/mock/gomock"
+	"github.com/qbtc-net/qbtc/constants"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/stretchr/testify/require"
 )
 

@@ -30,12 +30,12 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	protov2 "google.golang.org/protobuf/proto"
 
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	module "github.com/btcq-org/qbtc/x/qbtc/module"
-	qbtctestutil "github.com/btcq-org/qbtc/x/qbtc/testutil"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	module "github.com/qbtc-net/qbtc/x/qbtc/module"
+	qbtctestutil "github.com/qbtc-net/qbtc/x/qbtc/testutil"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 const (

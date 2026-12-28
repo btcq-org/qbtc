@@ -20,7 +20,7 @@ import (
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
 	"github.com/stretchr/testify/require"
 
-	qbtcmoduletypes "github.com/btcq-org/qbtc/x/qbtc/types"
+	qbtcmoduletypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // TestClaimUTXO_MintViaQBTCModuleAccount test minting to the module account succeeds

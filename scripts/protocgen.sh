@@ -8,6 +8,6 @@ cd proto
 
 buf generate --template buf.gen.gogo.yaml
 
-cp  github.com/btcq-org/qbtc/common/*.pb.go ../common/
-cp -r github.com/btcq-org/qbtc/x/* ../x
+cp  github.com/qbtc-net/qbtc/common/*.pb.go ../common/
+cp -r github.com/qbtc-net/qbtc/x/* ../x
 rm -rf github.com

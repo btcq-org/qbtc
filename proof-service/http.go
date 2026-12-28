@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/qbtc-net/qbtc/proof-service/metrics"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // ProveRequest is the JSON request body for POST /prove.

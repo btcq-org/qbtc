@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cast"
 	"github.com/spf13/cobra"
 
-	"github.com/btcq-org/qbtc/app"
+	"github.com/qbtc-net/qbtc/app"
 )
 
 var flagAccountsToFund = "accounts-to-fund"

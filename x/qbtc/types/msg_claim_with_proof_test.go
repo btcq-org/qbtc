@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
-	"github.com/btcq-org/qbtc/x/qbtc/zk/zktest"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk/zktest"
 	"github.com/stretchr/testify/require"
 )
 

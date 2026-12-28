@@ -3,8 +3,8 @@ package keeper_test
 import (
 	"testing"
 
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/stretchr/testify/require"
 )
 

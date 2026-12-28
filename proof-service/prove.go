@@ -5,8 +5,8 @@ import (
 	"encoding/hex"
 	"net/http"
 
-	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
+	qbtctypes "github.com/qbtc-net/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 )
 
 func (s *Service) generateProof(ctx context.Context, req ProveRequest) (*ProveResponse, int, *ErrorResponse) {

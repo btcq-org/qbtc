@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerror "github.com/cosmos/cosmos-sdk/types/errors"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 func (s *msgServer) GovClaimUTXO(ctx context.Context, msg *types.MsgGovClaimUTXO) (*types.MsgEmpty, error) {

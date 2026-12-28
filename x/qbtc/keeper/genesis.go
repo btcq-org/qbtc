@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"cosmossdk.io/collections"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // InitGenesis initializes the module's state from a provided genesis state.

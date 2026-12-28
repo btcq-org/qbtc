@@ -5,10 +5,10 @@ import (
 	"fmt"
 
 	"cosmossdk.io/math"
-	"github.com/btcq-org/qbtc/constants"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/qbtc-net/qbtc/constants"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 type NetworkManager struct {

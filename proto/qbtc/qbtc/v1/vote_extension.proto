@@ -1,7 +1,7 @@
 syntax = "proto3";
 package qbtc.qbtc.v1;
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 // BtcBlockVoteExtension is the vote extension a validator attaches to its
 // precommit: the Bitcoin blocks it has read, checked and cached, in

@@ -6,8 +6,8 @@ import (
 	"io"
 	"testing"
 
-	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/cosmos/gogoproto/proto"
+	qbtctypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/protobuf/encoding/protowire"
 )

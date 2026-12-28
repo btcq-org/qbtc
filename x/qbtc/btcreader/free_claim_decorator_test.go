@@ -6,13 +6,13 @@ import (
 
 	sdkmath "cosmossdk.io/math"
 
-	"github.com/btcq-org/qbtc/x/qbtc/btcreader"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	txsigning "github.com/cosmos/cosmos-sdk/types/tx/signing"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/btcreader"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )

@@ -13,7 +13,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authzcli "github.com/cosmos/cosmos-sdk/x/authz/client/cli"
 
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // TestMsgBtcBlockViaAuthzExecRejected sends a well-formed MsgBtcBlock

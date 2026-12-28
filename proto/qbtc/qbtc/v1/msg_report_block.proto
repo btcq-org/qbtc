@@ -6,7 +6,7 @@ import "cosmos/msg/v1/msg.proto";
 import "cosmos_proto/cosmos.proto";
 import "gogoproto/gogo.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 option (gogoproto.goproto_getters_all) = false;
 option (gogoproto.goproto_stringer_all) = true;
 option (gogoproto.stringer_all) = false;

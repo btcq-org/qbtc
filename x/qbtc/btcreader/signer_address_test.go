@@ -3,9 +3,9 @@ package btcreader_test
 import (
 	"testing"
 
-	common "github.com/btcq-org/qbtc/common"
 	"github.com/cometbft/cometbft/crypto"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
+	common "github.com/qbtc-net/qbtc/common"
 	"github.com/stretchr/testify/require"
 )
 

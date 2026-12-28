@@ -7,8 +7,8 @@ import (
 	"os"
 	"os/signal"
 
-	proofservice "github.com/btcq-org/qbtc/proof-service"
-	proofConfig "github.com/btcq-org/qbtc/proof-service/config"
+	proofservice "github.com/qbtc-net/qbtc/proof-service"
+	proofConfig "github.com/qbtc-net/qbtc/proof-service/config"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	flag "github.com/spf13/pflag"

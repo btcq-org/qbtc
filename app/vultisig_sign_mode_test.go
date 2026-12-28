@@ -24,8 +24,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/tx/signing/direct"
 	"github.com/cosmos/cosmos-sdk/x/tx/signing/directaux"
 
-	"github.com/btcq-org/qbtc/app/signmode"
-	qbtcmoduletypes "github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/app/signmode"
+	qbtcmoduletypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 var signModeVultisig = signing.SignMode(signmode.SignModeVultisig)

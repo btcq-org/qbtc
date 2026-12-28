@@ -192,13 +192,13 @@ govulncheck:
 
 docker-localnet:
 	@echo "Building docker image for local development"
-	@docker build -t btcq-org/qbtc:localnet .
+	@docker build -t qbtc-net/qbtc:localnet .
 
 .PHONY: docker-localnet
 
 
 
-# Builds the btcq-org/qbtc:localnet image first, so the generated genesis and
+# Builds the qbtc-net/qbtc:localnet image first, so the generated genesis and
 # the binary that runs it come from the same commit.
 generate-testnet: docker-localnet
 	@echo "Generating testnet files"

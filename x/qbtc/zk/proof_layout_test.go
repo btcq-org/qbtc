@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ripemd160" //nolint:staticcheck // Bitcoin address hash is defined in terms of RIPEMD160.
 
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
-	"github.com/btcq-org/qbtc/x/qbtc/zk/zktest"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk/zktest"
 )
 
 // Offsets of the two length prefixes in a compressed proof.

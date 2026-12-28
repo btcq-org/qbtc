@@ -1,7 +1,7 @@
 syntax = "proto3";
 package qbtc.qbtc.v1;
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 
 // ReferralStats holds the referral totals of one qbtc address, in both roles:
 // as the referrer named in other claims, and as the referee whose own claims

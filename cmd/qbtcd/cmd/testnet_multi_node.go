@@ -14,12 +14,12 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/btcq-org/qbtc/app"
-	"github.com/btcq-org/qbtc/bitcoin"
 	cmtconfig "github.com/cometbft/cometbft/config"
 	cmtmldsa65 "github.com/cometbft/cometbft/crypto/mldsa65"
 	types "github.com/cometbft/cometbft/types"
 	tmtime "github.com/cometbft/cometbft/types/time"
+	"github.com/qbtc-net/qbtc/app"
+	"github.com/qbtc-net/qbtc/bitcoin"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -43,7 +43,7 @@ import (
 
 	runtime "github.com/cosmos/cosmos-sdk/runtime"
 
-	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
+	qbtctypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 var (
@@ -235,7 +235,7 @@ Example:
 
 	cmd.Flags().Int64(flagBtcInitialHeight, 0, "First Bitcoin height the chain processes (genesis btc_initial_height); the anchor is the block before it")
 	cmd.Flags().Int64(flagVoteExtensionsEnableHeight, 2, "consensus.params.abci.vote_extensions_enable_height written to genesis")
-	cmd.Flags().String(flagDockerImage, "btcq-org/qbtc:localnet", "Docker image used for every node in the generated docker-compose.yml")
+	cmd.Flags().String(flagDockerImage, "qbtc-net/qbtc:localnet", "Docker image used for every node in the generated docker-compose.yml")
 	cmd.Flags().String(flagDockerNetwork, "", "If set, the generated docker-compose.yml joins this pre-existing external Docker network instead of creating its own")
 	cmd.Flags().Bool(flagEnableAPI, false, "Enable the REST API server in every node's app.toml")
 

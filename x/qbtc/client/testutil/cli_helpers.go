@@ -8,8 +8,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/testutil"
 	clitestutil "github.com/cosmos/cosmos-sdk/testutil/cli"
 
-	"github.com/btcq-org/qbtc/x/qbtc/client/cli"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/client/cli"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // MsgClaimWithProofExec serializes the given MsgClaimWithProof to a temp file

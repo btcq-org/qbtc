@@ -22,8 +22,8 @@ import (
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/stretchr/testify/require"
 
-	qbtckeeper "github.com/btcq-org/qbtc/x/qbtc/keeper"
-	qbtcmoduletypes "github.com/btcq-org/qbtc/x/qbtc/types"
+	qbtckeeper "github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	qbtcmoduletypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // genesisApp boots the full app from a simulated genesis, which edit may

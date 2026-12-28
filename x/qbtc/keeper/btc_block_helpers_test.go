@@ -22,9 +22,9 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	qbtctestutil "github.com/btcq-org/qbtc/x/qbtc/testutil"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	qbtctestutil "github.com/qbtc-net/qbtc/x/qbtc/testutil"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // testKey owns the outputs tests pay to, so tests can sign spends of them.

@@ -12,8 +12,8 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 // genesisCoinbaseTxid is the coinbase of Bitcoin's genesis block, which can

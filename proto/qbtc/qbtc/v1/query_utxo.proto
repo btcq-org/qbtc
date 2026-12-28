@@ -4,7 +4,7 @@ package qbtc.qbtc.v1;
 import "gogoproto/gogo.proto";
 import "qbtc/qbtc/v1/type_utxo.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 option (gogoproto.marshaler_all) = true;
 
 // QueryUTXORequest requests a single UTXO by its transaction ID and output

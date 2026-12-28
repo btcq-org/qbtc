@@ -3,7 +3,7 @@ package qbtc.qbtc.v1;
 
 import "gogoproto/gogo.proto";
 
-option go_package = "github.com/btcq-org/qbtc/x/qbtc/types";
+option go_package = "github.com/qbtc-net/qbtc/x/qbtc/types";
 option (gogoproto.marshaler_all) = true;
 
 // QueryLastProcessedBlockRequest is the request type for the

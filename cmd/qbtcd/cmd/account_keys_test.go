@@ -24,7 +24,7 @@ import (
 	moduletestutil "github.com/cosmos/cosmos-sdk/types/module/testutil"
 	genutilcli "github.com/cosmos/cosmos-sdk/x/genutil/client/cli"
 
-	"github.com/btcq-org/qbtc/common"
+	"github.com/qbtc-net/qbtc/common"
 )
 
 // cliKeyring is a node home with a test keyring, and runs commands against it

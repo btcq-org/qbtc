@@ -1,4 +1,4 @@
-module github.com/btcq-org/qbtc
+module github.com/qbtc-net/qbtc
 
 go 1.26.8
 

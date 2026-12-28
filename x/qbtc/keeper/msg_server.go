@@ -1,7 +1,7 @@
 package keeper
 
 import (
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 type msgServer struct {

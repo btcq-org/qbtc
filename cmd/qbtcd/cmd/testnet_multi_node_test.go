@@ -11,7 +11,7 @@ import (
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	"github.com/stretchr/testify/require"
 
-	"github.com/btcq-org/qbtc/app"
+	"github.com/qbtc-net/qbtc/app"
 )
 
 func TestApplyQbtcConsensusParams(t *testing.T) {

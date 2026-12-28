@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
 	"github.com/stretchr/testify/require"
 )
 

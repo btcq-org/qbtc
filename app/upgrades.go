@@ -3,9 +3,9 @@ package app
 import (
 	"fmt"
 
-	"github.com/btcq-org/qbtc/app/upgrades"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	"github.com/qbtc-net/qbtc/app/upgrades"
 )
 
 // Upgrades lists the software upgrades the binary knows how to apply. v1 ships

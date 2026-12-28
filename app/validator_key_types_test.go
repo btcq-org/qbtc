@@ -38,7 +38,7 @@ import (
 	txsigning "github.com/cosmos/cosmos-sdk/x/tx/signing"
 	"github.com/cosmos/cosmos-sdk/x/tx/signing/direct"
 
-	qbtcmoduletypes "github.com/btcq-org/qbtc/x/qbtc/types"
+	qbtcmoduletypes "github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 func TestRestoreValidatorKeyTypes(t *testing.T) {

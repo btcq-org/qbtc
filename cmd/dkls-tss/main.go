@@ -10,9 +10,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/btcq-org/qbtc/x/qbtc/zk"
-	"github.com/btcq-org/qbtc/x/qbtc/zk/zktest"
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk"
+	"github.com/qbtc-net/qbtc/x/qbtc/zk/zktest"
 	session "github.com/vultisig/go-wrappers/go-dkls/sessions"
 )
 

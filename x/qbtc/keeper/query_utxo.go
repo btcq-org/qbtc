@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"cosmossdk.io/collections"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 func (qs queryServer) UTXO(ctx context.Context, req *types.QueryUTXORequest) (*types.QueryUTXOResponse, error) {

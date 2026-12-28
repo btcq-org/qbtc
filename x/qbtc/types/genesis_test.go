@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/qbtc-net/qbtc/common"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 
 	"github.com/stretchr/testify/require"
 )

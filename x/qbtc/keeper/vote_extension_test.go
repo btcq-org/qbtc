@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	"github.com/btcq-org/qbtc/x/qbtc/keeper"
-	qbtctestutil "github.com/btcq-org/qbtc/x/qbtc/testutil"
-	"github.com/btcq-org/qbtc/x/qbtc/types"
+	"github.com/qbtc-net/qbtc/x/qbtc/keeper"
+	qbtctestutil "github.com/qbtc-net/qbtc/x/qbtc/testutil"
+	"github.com/qbtc-net/qbtc/x/qbtc/types"
 )
 
 func hexHash(c byte) string { return strings.Repeat(string(rune(c)), 64) }
