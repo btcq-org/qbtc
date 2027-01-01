@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/btcq-org/qbtc/cmd/proof-service/config"
 	"github.com/btcq-org/qbtc/common"
-	"github.com/btcq-org/qbtc/proof-service/config"
 	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	cmtmldsa65 "github.com/cometbft/cometbft/crypto/mldsa65"
 	"github.com/cosmos/cosmos-sdk/client"

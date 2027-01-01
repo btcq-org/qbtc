@@ -7,8 +7,7 @@ import (
 	"os"
 	"os/signal"
 
-	proofservice "github.com/btcq-org/qbtc/proof-service"
-	proofConfig "github.com/btcq-org/qbtc/proof-service/config"
+	proofConfig "github.com/btcq-org/qbtc/cmd/proof-service/config"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	flag "github.com/spf13/pflag"
@@ -56,7 +55,7 @@ func main() {
 	defer cancel()
 
 	// Create and start service
-	service, err := proofservice.NewService(*cfg)
+	service, err := NewService(*cfg)
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to create proof-service")
 	}

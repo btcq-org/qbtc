@@ -1,6 +1,6 @@
 //go:build testing
 
-package proofservice
+package main
 
 import (
 	"context"

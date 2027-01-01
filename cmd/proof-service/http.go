@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
+	"github.com/btcq-org/qbtc/cmd/proof-service/metrics"
 	"github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"

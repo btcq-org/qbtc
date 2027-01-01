@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
+	"github.com/btcq-org/qbtc/cmd/proof-service/metrics"
 	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"google.golang.org/grpc/codes"

@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/btcq-org/qbtc/proof-service/config"
-	"github.com/btcq-org/qbtc/proof-service/metrics"
+	"github.com/btcq-org/qbtc/cmd/proof-service/config"
+	"github.com/btcq-org/qbtc/cmd/proof-service/metrics"
 	qbtctypes "github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/btcq-org/qbtc/x/qbtc/zk"
 	"github.com/consensys/gnark/backend/plonk"

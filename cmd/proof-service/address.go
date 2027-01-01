@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"github.com/btcq-org/qbtc/common"
