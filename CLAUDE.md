@@ -187,7 +187,7 @@ A claim is accepted only as the single message of a free claim tx (no fee): `Cla
 
 ### Mainnet
 
-Mainnet is `qbtc-1`, live since 2026-12-24 and running commit `822943a` (the nodes report `88f8c76`, an identical tree). Its parameters differ from the defaults in `constants/constants.go`: read them from `https://rest.qbtc.net/qbtc/v1/params`, not from the code. Claims are off until a governance vote. Public endpoints are in `README.md`, genesis files in `genesis.md`, and the proving files in `docs/ZK_SYSTEM.md` section 6.5.
+Mainnet is `qbtc-1`, live since 2026-12-24 and running commit `822943a` (the nodes report `88f8c76`, an identical tree). Its parameters differ from the defaults in `constants/constants.go`: read them from `https://rest.qbtc.net/qbtc/v1/params`, not from the code. Claims are off until a governance vote. Public endpoints are in `README.md`, genesis files in `GENESIS.md`, and the proving files in `docs/ZK_SYSTEM.md` section 6.5.
 
 ### Dependencies
 
@@ -202,4 +202,4 @@ CosmWasm, IBC and tokenfactory are not wired in v1. They are planned to be added
 ## Further Reading
 
 - `docs/ZK_SYSTEM.md` — detailed ZK circuit spec, constraint counts, and security model
-- `genesis.md` — genesis configuration
+- `GENESIS.md` — genesis configuration

@@ -11,7 +11,7 @@ How qbtc learns about Bitcoin blocks, what the chain checks, and what it trusts 
 
 Vote extensions are active for a block when `vote_extensions_enable_height` (consensus parameter `abci`) is not 0 and the block's height is greater than it, because a proposal uses the previous height's extensions. Before that, no `MsgBtcBlock` is accepted.
 
-A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbtc genesis, see `genesis.md`) loads one chunk of the snapshot per block. Until every chunk is loaded, the proposer injects no `MsgBtcBlock`, `ProcessProposal` rejects a proposal that carries one, and the handler refuses it: a Bitcoin block applied earlier could spend a UTXO that a later chunk then writes back. The proposer and `ProcessProposal` read the state before the block, so ingestion starts one block after the last chunk loads. Proof claims and `MsgGovClaimUTXO` wait for the snapshot in the same way, since a later chunk could likewise write back a UTXO claimed before it.
+A chain that starts from a genesis UTXO snapshot (`utxo_chunk_hashes` in the qbtc genesis, see `GENESIS.md`) loads one chunk of the snapshot per block. Until every chunk is loaded, the proposer injects no `MsgBtcBlock`, `ProcessProposal` rejects a proposal that carries one, and the handler refuses it: a Bitcoin block applied earlier could spend a UTXO that a later chunk then writes back. The proposer and `ProcessProposal` read the state before the block, so ingestion starts one block after the last chunk loads. Proof claims and `MsgGovClaimUTXO` wait for the snapshot in the same way, since a later chunk could likewise write back a UTXO claimed before it.
 
 ## What the chain checks
 
@@ -43,7 +43,7 @@ The chain does not start from Bitcoin's genesis block. `btc_initial_height` is t
 
 On mainnet (`qbtc-1`), `btc_initial_height` is `980434`. The anchor is Bitcoin block 980,433, hash `000000000000000000013dbaa3efc95c55e00e85974eb87e35b541f4f169c80b`, and `btc_anchor_period_start_time` is `1797059800`.
 
-Without an anchor, no Bitcoin block is accepted. The chain applies Bitcoin mainnet's consensus rules; other networks are only used in tests. `qbtcd genesis validate` checks that the anchor header meets its own proof-of-work target. Validators must check that the anchor is the real block at `btc_initial_height - 1`. `ExportGenesis` writes the current tip as the anchor, so an exported chain continues at the next block. The multi-node testnet generator reads the anchor from its Bitcoin node; `genesis.md` shows how to set it by hand.
+Without an anchor, no Bitcoin block is accepted. The chain applies Bitcoin mainnet's consensus rules; other networks are only used in tests. `qbtcd genesis validate` checks that the anchor header meets its own proof-of-work target. Validators must check that the anchor is the real block at `btc_initial_height - 1`. `ExportGenesis` writes the current tip as the anchor, so an exported chain continues at the next block. The multi-node testnet generator reads the anchor from its Bitcoin node; `GENESIS.md` shows how to set it by hand.
 
 ## Trust model
 
