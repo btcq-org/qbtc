@@ -8,7 +8,7 @@ INSTALL_DIR="/usr/local/bin"
 QBTCD_HOME="$HOME/.qbtc"
 ARCH="linux-amd64"
 GENESIS_URL="https://sgp1.vultrobjects.com/genesis/genesis.json"
-GENESIS_BIN_URL="https://sgp1.vultrobjects.com/genesis/genesis-954355.bin"
+GENESIS_BIN_URL="https://sgp1.vultrobjects.com/genesis/genesis-980433.bin"
 COSMOVISOR_URL="https://github.com/cosmos/cosmos-sdk/releases/download/cosmovisor%2Fv1.7.1/cosmovisor-v1.7.1-linux-amd64.tar.gz"
 # From SHA256SUMS-cosmovisor-v1.7.1.txt in the cosmovisor v1.7.1 release.
 COSMOVISOR_SHA256="014d9a9f8b5b3322642b450943e8fd5323a9b805f26aec9b24d52cc7c4c3bcff"
