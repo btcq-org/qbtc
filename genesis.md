@@ -1,3 +1,35 @@
+# Genesis
+
+## Mainnet (qbtc-1)
+
+| | |
+|---|---|
+| Chain ID | `qbtc-1` |
+| Genesis time | `2026-12-24T09:16:53Z` |
+| Block 1 hash | `33924CD8EC75473A87C0D3FB4F223BD2BFBA420F5950326608F531013F46C023` |
+| Genesis supply | 200 qbtc (`20000000000` base units), 50 to each of the four genesis validators |
+| `btc_initial_height` | `980434` |
+| UTXO snapshot | Bitcoin block 980,433, in 162 chunks |
+| `genesis.bin` | <https://sgp1.vultrobjects.com/genesis/genesis-980433.bin> (32,517,695,784 bytes) |
+
+Genesis overrides three `x/qbtc` parameters: `ClaimWithProofDisabled = 1`, `MemoClaimDisabled = 1` and `MinUtxoConfirmationBlocks = 4320`. Governance proposal 1 later set `EmissionCurve` to `0`.
+
+To prepare a node:
+
+```bash
+qbtcd init my-node --chain-id qbtc-1
+curl -fsS https://rpc.qbtc.net/genesis | jq '.result.genesis' > ~/.qbtc/config/genesis.json
+qbtcd genesis validate
+curl -f -C - -o ~/.qbtc/config/genesis.bin \
+  https://sgp1.vultrobjects.com/genesis/genesis-980433.bin
+```
+
+`genesis.bin` needs no separate checksum: `genesis.json` holds the SHA-256 of each chunk, and the node refuses a file that does not match. Keep twice its size free, because the node writes the chunks next to it.
+
+These files in the same bucket belong to the chain that ran before `qbtc-1`. Do not use them for mainnet: `genesis.json`, `genesis-954355.bin`, `circuit.cs`, `proving.key` and `verifying.key`. The mainnet proving files are in [docs/ZK_SYSTEM.md](docs/ZK_SYSTEM.md#65-mainnet-setup-files).
+
+## Creating the genesis of a new network
+
 ```bash
 ## mainnet uses chain-id qbtc-1 (scripts/install.sh); a new network needs its
 ## own chain-id so claim proofs and attestations from another chain never apply
@@ -27,19 +59,20 @@
 
 ./qbtcd genesis validate-genesis
 
-# generate verify key / setup key
-# https://sgp1.vultrobjects.com/genesis/genesis-931372.bin
-# https://sgp1.vultrobjects.com/genesis/circuit.cs
-# https://sgp1.vultrobjects.com/genesis/proving.key
-# https://sgp1.vultrobjects.com/genesis/verifying.key
+# generate the proving and verifying keys into ./zk-setup (make build-prover
+# first); a network that uses the same circuit can take the qbtc-1 files instead,
+# see docs/ZK_SYSTEM.md section 6.5
+./build/zkprover setup --output ./zk-setup
+
 # every step below edits the genesis file in the node home, the same file
 # init, gentx and collect-gentxs wrote (set NODE_HOME to your --home if it is
 # not the default)
 NODE_HOME="$HOME/.qbtc"
 GENESIS="$NODE_HOME/config/genesis.json"
 
-# update genesis file to include verify key
-jq --arg key "$(cat output.txt)" '.app_state.qbtc.zk_verifying_key = $key' "$GENESIS" > tmp.json && mv tmp.json "$GENESIS"
+# update genesis file to include the verifying key, as base64 (not the hex in
+# verifying.key.hex: genesis.json holds bytes fields as base64)
+jq --arg key "$(base64 -w0 ./zk-setup/verifying.key)" '.app_state.qbtc.zk_verifying_key = $key' "$GENESIS" > tmp.json && mv tmp.json "$GENESIS"
 
 # set the Bitcoin anchor: START is the first Bitcoin height the chain processes,
 # and the anchor is the block before it (see docs/BTC_BLOCK_INGESTION.md)

@@ -396,10 +396,33 @@ Step 4 matters: `gnark-ptau`'s `ToSRS` leaves the pairing lines at zero, and the
 The verifying key (VK) is:
 
 1. Generated during setup
-2. Serialized to hex
+2. Serialized and written to genesis as base64 (`app_state.qbtc.zk_verifying_key`)
 3. Embedded in chain genesis
 4. Loaded once at node startup
 5. Immutable thereafter
+
+### 6.5 Mainnet Setup Files
+
+`zkprover prove --setup-dir` and the proof service's `setup_dir` need `circuit.cs` and `proving.key`. For `qbtc-1`, download them and check their SHA-256:
+
+```bash
+mkdir -p zk-setup && cd zk-setup
+curl -fO https://proof-service.qbtc.net/zk/circuit.cs
+curl -fO https://proof-service.qbtc.net/zk/proving.key
+sha256sum -c <<'EOF'
+a59581b485494ed1b1c4d02b52ab31c55912b79455b4c6874148fb03b2031ef1  circuit.cs
+1920f40e3d1c8073a07cdbaf96f5dc8208f69c93aaacf6c82c908904ec00d912  proving.key
+EOF
+```
+
+The matching verifying key has SHA-256 `1f9408039e138003fae07e3d670c5c82296893866e67a134b5a2218dc9701484`. To check that it is the key the chain uses:
+
+```bash
+curl -s https://rpc.qbtc.net/genesis \
+  | jq -r '.result.genesis.app_state.qbtc.zk_verifying_key' | base64 -d | sha256sum
+```
+
+Setup files from the chain that ran before `qbtc-1` do not work: the chain rejects proofs made with them.
 
 ---
 

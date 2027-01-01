@@ -35,11 +35,32 @@
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+## Mainnet
+
+Mainnet, chain ID `qbtc-1`, has been producing blocks since December 24, 2026. **Claims are not open yet**: a governance vote switches them on.
+
+| | |
+|---|---|
+| Cosmos REST | `https://rest.qbtc.net` |
+| CometBFT RPC | `https://rpc.qbtc.net` |
+| Proof service | `https://proof-service.qbtc.net` |
+| Claim app, for use once claims open | `https://claim.qbtc.net` |
+| Explorer | <https://explorer.qbtc.net> |
+| Documentation | <https://docs.qbtc.net> |
+| Commit mainnet runs | `822943aae48debbdf12ec95dd26ab03f6daaf00c` |
+
+The nodes report this build as commit `88f8c76`. The source tree is identical; only the commit hash differs.
+
+- [Genesis files and how to check them](genesis.md#mainnet-qbtc-1)
+- [Proving files for `zkprover` and the proof service](docs/ZK_SYSTEM.md#65-mainnet-setup-files)
+
+Some parameters differ from the defaults in `constants/constants.go`. For example, a new Bitcoin output waits 4,320 confirmations (about 30 days) before it can claim, not 144. Read the current values from <https://rest.qbtc.net/qbtc/v1/params>.
+
 ## Getting Started
 
 ### Prerequisites
 
-- Go 1.22+
+- Go 1.26.8+
 - Make
 
 ### Build
@@ -65,6 +86,8 @@ go test -tags=testing ./x/qbtc/zk/...
 ```
 
 ## Running a Node
+
+> **Mainnet status:** there is no release for `qbtc-1` yet, so the install script below cannot download a binary or verify the genesis files. Public peers are not published yet either, so an outside node has nothing to sync from. To prepare a node, build the commit above with `make build` and follow [genesis.md](genesis.md#mainnet-qbtc-1).
 
 Use the install script to set up a qbtc node on a server:
 

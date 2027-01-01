@@ -185,9 +185,13 @@ Each validator's `qbtcd` reads Bitcoin from its own Bitcoin node through an in-p
 
 A claim is accepted only as the single message of a free claim tx (no fee): `ClaimProofDecorator` (`x/qbtc/keeper/claim_verification.go`) rejects a claim sent with other messages or nested in authz `MsgExec`, and runs steps 2–3 in the ante handler, so CheckTx drops an invalid claim (ReCheckTx skips the proof). The handler rejects a claim the ante handler did not verify. CheckTx/ReCheckTx also reject a transaction with more claim messages than `MaxClaimsPerBlock`. CheckTx/ReCheckTx also keep one free claim per Bitcoin address in the mempool, recorded in the module's transient store (`PendingClaimAddresses`). They also run the message handler on a copy of the state, with the gas the transaction has left, and drop the result, so a claim that would fail in the handler (for example one sent to a blocked module account, or one that runs out of gas) never enters the mempool. `ClaimProofDecorator` must stay the last ante decorator for that gas to match the block's. `FreeClaimDecorator` requires a free claim to pay no fee, name no fee granter, and have its broadcaster as fee payer, because the ante handler spends the claim's fixed gas limit. `MaxClaimsPerBlock` (default 200) and `block.max_gas` are enforced in `PrepareProposal`/`ProcessProposal`.
 
+### Mainnet
+
+Mainnet is `qbtc-1`, live since 2026-12-24 and running commit `822943a` (the nodes report `88f8c76`, an identical tree). Its parameters differ from the defaults in `constants/constants.go`: read them from `https://rest.qbtc.net/qbtc/v1/params`, not from the code. Claims are off until a governance vote. Public endpoints are in `README.md`, genesis files in `genesis.md`, and the proving files in `docs/ZK_SYSTEM.md` section 6.5.
+
 ### Dependencies
 
-Upstream `cosmos-sdk` v0.55 and `cometbft` v0.40, no forks. See `go.mod` for exact versions. Go 1.26.5+ required.
+Upstream `cosmos-sdk` v0.55 and `cometbft` v0.40, no forks. See `go.mod` for exact versions. Go 1.26.8+ required.
 
 The chain accepts **ML-DSA-65 keys only**, for validator consensus keys (`consensus_params.validator.pub_key_types = ["ml_dsa_65"]`, checked by staking, by CometBFT and at InitChain by `app/genesis_guard.go`; `app/validator_key_types.go` refuses a transaction that changes the list and writes it back at the end of any block that changed it) and for account keys (`app/sig_gas_consumer.go` rejects every other pubkey type, including multisig; the CLI keyring only creates `ml_dsa_65` keys). `qbtcd init` and `qbtcd keys add` default to it.
 
