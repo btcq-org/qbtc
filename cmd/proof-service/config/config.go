@@ -61,7 +61,7 @@ func DefaultConfig() *Config {
 // GetConfig loads configuration from the specified path.
 // If configPath is a directory, it looks for config.json inside it.
 // If configPath is empty, it looks for config.json in the current directory.
-func GetConfig(configPath ...string) (*Config, error) {
+func GetConfig(configPath string) (*Config, error) {
 	viper.Reset()
 	viper.SetConfigType("json")
 
@@ -75,17 +75,16 @@ func GetConfig(configPath ...string) (*Config, error) {
 	viper.SetDefault("max_concurrent_proofs", def.MaxConcurrentProofs)
 	viper.SetDefault("max_request_bytes", def.MaxRequestBytes)
 
-	if len(configPath) == 1 && configPath[0] != "" {
-		path := configPath[0]
-		info, err := os.Stat(path)
+	if configPath != "" {
+		info, err := os.Stat(configPath)
 		if err != nil {
-			return nil, fmt.Errorf("error accessing config path %s: %w", path, err)
+			return nil, fmt.Errorf("error accessing config path %s: %w", configPath, err)
 		}
 		if info.IsDir() {
 			viper.SetConfigName("config")
-			viper.AddConfigPath(path)
+			viper.AddConfigPath(configPath)
 		} else {
-			viper.SetConfigFile(path)
+			viper.SetConfigFile(configPath)
 		}
 	} else {
 		viper.SetConfigName("config")

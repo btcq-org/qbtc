@@ -44,32 +44,26 @@ type BroadcastResponse struct {
 // state and submits it signed by one of its own keys, so the user needs no
 // qbtc account and never sends their Bitcoin signature anywhere.
 func (s *Service) handleBroadcast(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		s.writeError(w, http.StatusMethodNotAllowed, "INVALID_REQUEST", "only POST method allowed", "")
-		return
-	}
-
 	var msg qbtctypes.MsgClaimWithProof
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&msg); err != nil {
-		s.writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "body must be the MsgClaimWithProof JSON written by 'zkprover prove'", err.Error())
+		s.writeJSON(w, http.StatusBadRequest, &ErrorResponse{
+			Error:   "body must be the MsgClaimWithProof JSON written by 'zkprover prove'",
+			Code:    "INVALID_REQUEST",
+			Details: err.Error(),
+		})
 		return
 	}
 
 	resp, httpCode, errResp := s.submitClaim(r.Context(), &msg)
 	if errResp != nil {
 		s.metrics.IncrCounter(metrics.MetricClaimsBroadcastFailed)
-		s.writeErrorStruct(w, httpCode, errResp)
+		s.writeJSON(w, httpCode, errResp)
 		return
 	}
 	s.metrics.IncrCounter(metrics.MetricClaimsBroadcast)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode broadcast response")
-	}
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 // submitClaim checks a user-made claim and broadcasts it. Cheap checks run

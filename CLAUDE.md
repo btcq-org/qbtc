@@ -161,7 +161,7 @@ Background:
 | `x/qbtc/btcreader/` | In-process Bitcoin reader and vote-extension handling inside the validator node |
 | `bitcoin/` | Bitcoin RPC client for UTXO indexing |
 | `cmd/zkprover/` | CLI tool users run to generate proofs locally |
-| `cmd/proof-service/` | HTTP service wrapper around zkprover for remote proof generation |
+| `cmd/proof-service/` | HTTP service that makes claim proofs (`/prove`) and broadcasts claims proven elsewhere (`/broadcast`) |
 
 ### ZK Circuit Design
 

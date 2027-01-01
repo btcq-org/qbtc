@@ -101,8 +101,7 @@ type HealthResponse struct {
 // gets the body-size cap and the concurrency bound, and /broadcast the
 // body-size cap: it holds no proving slot, as verifying a proof takes
 // milliseconds. /health and /metrics stay cheap so probes and scrapers keep
-// working. The existing net/http handlers are mounted unchanged via
-// echo.WrapHandler.
+// working.
 func (s *Service) buildHandler() http.Handler {
 	e := echo.New()
 	e.HideBanner = true
@@ -142,71 +141,43 @@ func (s *Service) buildHandler() http.Handler {
 }
 
 func (s *Service) handleHealth(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	resp := HealthResponse{
+	s.writeJSON(w, http.StatusOK, HealthResponse{
 		Status:      "healthy",
 		SetupLoaded: s.cs != nil && s.pk != nil,
-	}
-
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode health response")
-	}
+	})
 }
 
 func (s *Service) handleProve(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
 
-	// Only accept POST
-	if r.Method != http.MethodPost {
-		s.writeError(w, http.StatusMethodNotAllowed, "INVALID_REQUEST", "only POST method allowed", "")
-		return
-	}
-
-	// Parse request
 	var req ProveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		s.writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", err.Error())
+		s.writeJSON(w, http.StatusBadRequest, &ErrorResponse{
+			Error:   "invalid JSON body",
+			Code:    "INVALID_REQUEST",
+			Details: err.Error(),
+		})
 		return
 	}
 
-	// Validate and generate proof
 	resp, httpCode, errResp := s.generateProof(r.Context(), req)
 	if errResp != nil {
 		s.metrics.IncrCounter(metrics.MetricProofsFailed)
-		s.writeErrorStruct(w, httpCode, errResp)
+		s.writeJSON(w, httpCode, errResp)
 		return
 	}
 
-	// Success
 	s.metrics.IncrCounter(metrics.MetricProofsGenerated)
 	s.metrics.ObserveHistogram(metrics.MetricProofDuration, time.Since(startTime).Seconds())
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
 	s.logger.Info().Str("claimer_address", req.ClaimerAddress).Msg("successfully generated proof")
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode prove response")
-	}
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Service) writeError(w http.ResponseWriter, status int, code, msg, details string) {
+func (s *Service) writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(ErrorResponse{
-		Error:   msg,
-		Code:    code,
-		Details: details,
-	}); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode error response")
-	}
-}
-
-func (s *Service) writeErrorStruct(w http.ResponseWriter, status int, resp *ErrorResponse) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode error response")
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		s.logger.Error().Err(err).Msg("failed to encode response")
 	}
 }

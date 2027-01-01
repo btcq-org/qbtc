@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/btcq-org/qbtc/cmd/proof-service/config"
@@ -37,18 +36,11 @@ type Service struct {
 	// Optional on-chain broadcaster (nil when not configured)
 	broadcaster claimBroadcaster
 
-	// HTTP server
-	hs *http.Server
-
 	// Metrics
 	metrics *metrics.Metrics
 
 	// provingSem bounds concurrent proof generations (nil when unlimited).
 	provingSem chan struct{}
-
-	// Shutdown coordination
-	stopChan chan struct{}
-	wg       *sync.WaitGroup
 }
 
 // NewService creates a new proof-service instance.
@@ -105,14 +97,6 @@ func NewService(cfg config.Config) (*Service, error) {
 		provingSem = make(chan struct{}, cfg.MaxConcurrentProofs)
 	}
 
-	// Create HTTP server (handler set in Start)
-	hs := &http.Server{
-		Addr:         cfg.HTTPListenAddr,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: time.Duration(cfg.RequestTimeoutSec+10) * time.Second,
-		IdleTimeout:  120 * time.Second,
-	}
-
 	return &Service{
 		cfg:         cfg,
 		logger:      logger,
@@ -120,11 +104,8 @@ func NewService(cfg config.Config) (*Service, error) {
 		pk:          pk,
 		verifier:    verifier,
 		broadcaster: broadcaster,
-		hs:          hs,
 		metrics:     m,
 		provingSem:  provingSem,
-		stopChan:    make(chan struct{}),
-		wg:          &sync.WaitGroup{},
 	}, nil
 }
 
@@ -155,48 +136,39 @@ func verifierFromProvingKey(pk plonk.ProvingKey) (*zk.Verifier, error) {
 	return zk.NewVerifierFromBytes(vkBytes)
 }
 
-// Start starts the HTTP server.
-func (s *Service) Start(ctx context.Context) error {
-	s.hs.Handler = s.buildHandler()
+// Run serves HTTP until ctx is done, then shuts down gracefully. It returns an
+// error if the server cannot listen or stops on its own.
+func (s *Service) Run(ctx context.Context) error {
+	if s.broadcaster != nil {
+		defer s.broadcaster.Close()
+	}
 
-	s.wg.Add(1)
+	hs := &http.Server{
+		Addr:         s.cfg.HTTPListenAddr,
+		Handler:      s.buildHandler(),
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: time.Duration(s.cfg.RequestTimeoutSec+10) * time.Second,
+		IdleTimeout:  120 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
 	go func() {
-		defer s.wg.Done()
-		s.logger.Info().Str("addr", s.cfg.HTTPListenAddr).Msg("starting HTTP server")
-		if err := s.hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			s.logger.Error().Err(err).Msg("HTTP server error")
-		}
+		s.logger.Info().Str("addr", hs.Addr).Msg("starting HTTP server")
+		serveErr <- hs.ListenAndServe()
 	}()
 
-	return nil
-}
-
-// Stop gracefully shuts down the service.
-func (s *Service) Stop() {
-	s.logger.Info().Msg("shutting down proof-service...")
-
-	// Signal stop
 	select {
-	case <-s.stopChan:
-	default:
-		close(s.stopChan)
+	case err := <-serveErr:
+		return fmt.Errorf("HTTP server: %w", err)
+	case <-ctx.Done():
 	}
 
-	// Shutdown HTTP server with timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	s.logger.Info().Msg("shutting down proof-service")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-
-	if err := s.hs.Shutdown(ctx); err != nil {
+	if err := hs.Shutdown(shutdownCtx); err != nil {
 		s.logger.Error().Err(err).Msg("failed to shutdown HTTP server gracefully")
-	} else {
-		s.logger.Info().Msg("HTTP server shutdown complete")
 	}
-
-	s.wg.Wait()
-
-	if s.broadcaster != nil {
-		s.broadcaster.Close()
-	}
-
 	s.logger.Info().Msg("proof-service stopped")
+	return nil
 }
