@@ -35,7 +35,6 @@ BTC_BASE_PORT=${BTC_BASE_PORT:-18440}          # validator i reads Bitcoin from 
 BTC_TOOL_PORT=${BTC_TOOL_PORT:-18449}          # generator / tools
 BTC_CONTROL_PORT=${BTC_CONTROL_PORT:-18450}    # fault injection, /truth
 CONTROL="http://127.0.0.1:$BTC_CONTROL_PORT"
-TSS_PORT=${TSS_PORT:-18480}
 
 ENABLE_HEIGHT=${ENABLE_HEIGHT:-10}             # consensus vote_extensions_enable_height
 DEPTH=${CONFIRMATION_DEPTH:-6}                 # [btc_reader] confirmation_depth
@@ -235,12 +234,10 @@ wait_height_gt() { # wait_height_gt <node> <height> <timeout>
 
 # ------------------------------------------------------------------- cleanup
 stop_host_procs() {
-  local f p
-  for f in "$OUT/proxy.pid" "$OUT/tss.pid"; do
-    if [ -f "$f" ]; then
-      p=$(cat "$f"); kill "$p" 2>/dev/null || true; rm -f "$f"
-    fi
-  done
+  local f="$OUT/proxy.pid"
+  if [ -f "$f" ]; then
+    kill "$(cat "$f")" 2>/dev/null || true; rm -f "$f"
+  fi
 }
 teardown() {
   log "tearing down containers and network"
@@ -366,8 +363,8 @@ build_images
 # ------------------------------------------------------ step 3: ZK material
 prep_zk() {
   log "S9 preparation: ZK setup (cached), test key, genesis UTXO"
-  (cd "$ROOT" && go build -o "$CACHE/bin/zkprover" ./cmd/zkprover && go build -o "$CACHE/bin/tss-emulator" ./cmd/tss-emulator) \
-    || die "building zkprover/tss-emulator failed"
+  (cd "$ROOT" && go build -o "$CACHE/bin/zkprover" ./cmd/zkprover && go build -o "$CACHE/bin/claimsigner" ./tests/vetest/claimsigner) \
+    || die "building zkprover/claimsigner failed"
   if [ ! -f "$CACHE/zk/setup/verifying.key" ] || [ ! -f "$CACHE/zk/setup/proving.key" ] || [ ! -f "$CACHE/zk/setup/circuit.cs" ]; then
     log "running the PLONK trusted setup (downloads the 2.4 GB Hermez ptau on the first run; cached in $CACHE/zk)"
     "$CACHE/bin/zkprover" setup --output "$CACHE/zk/setup" --cache-dir "$CACHE/zk" > "$OUT/zk_setup.log" 2>&1 \
@@ -376,16 +373,9 @@ prep_zk() {
   mkdir -p "$OUT/claim"
   openssl rand -hex 32 > "$OUT/claim/btc_key.hex"
   chmod 600 "$OUT/claim/btc_key.hex"
-  # the key goes in through the environment (TSS_PRIVATE_KEY), not argv, so it is not visible in ps
-  TSS_PRIVATE_KEY="$(cat "$OUT/claim/btc_key.hex")" "$CACHE/bin/tss-emulator" --port "127.0.0.1:$TSS_PORT" > "$OUT/tss.log" 2>&1 &
-  echo $! > "$OUT/tss.pid"
-  local end=$((SECONDS + 20))
-  until curl -sf "http://127.0.0.1:$TSS_PORT/info" > "$OUT/claim/info.json" 2>/dev/null; do
-    [ "$SECONDS" -ge "$end" ] && die "tss-emulator did not start"
-    sleep 1
-  done
-  CLAIM_HASH160=$(jget "$OUT/claim/info.json" address_hash)
-  CLAIM_BTC_ADDR=$(python3 "$LIB" bech32-p2wpkh "$CLAIM_HASH160")
+  "$CACHE/bin/claimsigner" address < "$OUT/claim/btc_key.hex" > "$OUT/claim/address.json" || die "deriving the claim address failed"
+  CLAIM_HASH160=$(jget "$OUT/claim/address.json" hash160)
+  CLAIM_BTC_ADDR=$(jget "$OUT/claim/address.json" p2wpkh)
   CLAIM_TXID=$(openssl rand -hex 32)
   CLAIM_AMOUNT=${CLAIM_AMOUNT:-123456789}
   cat > "$OUT/claim/utxos.json" <<EOF
@@ -461,7 +451,7 @@ log "chain is up (height $(chain_height 0))"
 
 # settings for claim.sh (sourced by it); written once the network is up
 {
-  for v in PROJECT NETWORK CHAIN_ID SCRIPT_DIR OUT CACHE NET TSS_PORT BTC_CONTROL_PORT INIT DEPTH FOLLOW; do
+  for v in PROJECT NETWORK CHAIN_ID SCRIPT_DIR OUT CACHE NET BTC_CONTROL_PORT INIT DEPTH FOLLOW; do
     printf '%s=%q\n' "VETEST_$v" "${!v}"
   done
 } > "$OUT/network.env"
@@ -775,7 +765,7 @@ claim_tx() { # claim_tx -> prints the DeliverTx code (or CHECK:<code>) of one su
 s9_claim() {
   [ "$WANT_ZK" = 1 ] || fail "ZK material was not prepared"
   ensure_drained
-  local dest claimer bal utxo_ent code1 code2 t_proof
+  local dest claimer bal utxo_ent code1 code2 t_proof msg sig target
   mkdir -p "$OUT/claim"
   docker exec "$(cname 0)" qbtcd keys add vetest-claim-dest --keyring-backend test --home /qbtc_data/.qbtc --output json \
     > "$OUT/claim/dest_key.json" 2>/dev/null || true
@@ -788,9 +778,13 @@ s9_claim() {
   [ "$utxo_ent" = "$CLAIM_AMOUNT" ] || fail "genesis UTXO entitled amount is $utxo_ent, expected $CLAIM_AMOUNT"
   detail "destination $dest; genesis UTXO $CLAIM_TXID:0 entitled $CLAIM_AMOUNT"
 
+  target=(--chain-id "$CHAIN_ID" --bitcoin-address "$CLAIM_BTC_ADDR" --claimer "$claimer" --receiver "$dest")
+  msg=$("$CACHE/bin/zkprover" message "${target[@]}" 2> "$OUT/claim/message.log") \
+    || fail "zkprover message failed, see $OUT/claim/message.log"
+  sig=$("$CACHE/bin/claimsigner" sign "$msg" < "$OUT/claim/btc_key.hex") || fail "signing the claim message failed"
+
   t_proof=$SECONDS
-  "$CACHE/bin/zkprover" prove --tss-url "http://127.0.0.1:$TSS_PORT" --chain-id "$CHAIN_ID" \
-    --bitcoin-address "$CLAIM_BTC_ADDR" --claimer "$claimer" --receiver "$dest" --utxo "$CLAIM_TXID:0" \
+  "$CACHE/bin/zkprover" prove "${target[@]}" --signature "$sig" --utxo "$CLAIM_TXID:0" \
     --setup-dir "$CACHE/zk/setup" -o "$NET/validator0/claim_msg.json" > "$OUT/claim/prove.log" 2>&1 \
     || fail "zkprover prove failed, see $OUT/claim/prove.log"
   detail "PLONK proof generated in $((SECONDS - t_proof))s"

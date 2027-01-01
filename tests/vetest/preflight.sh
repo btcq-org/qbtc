@@ -28,7 +28,7 @@ if command -v go >/dev/null 2>&1; then
   gv=$(go env GOVERSION 2>/dev/null)
   case "$gv" in go1.26*|go1.27*|go1.28*|go1.29*) ok "go $gv" ;; *) warn "go $gv; go.mod needs 1.26.x (a newer toolchain is fetched automatically if GOTOOLCHAIN=auto and the Go proxy is reachable)" ;; esac
 else
-  bad "go not found (needed on the host to build zkprover and the tss emulator for S9)"
+  bad "go not found (needed on the host to build zkprover and claimsigner for S9)"
 fi
 
 echo "docker"
@@ -41,7 +41,7 @@ else
 fi
 
 echo "ports (must be free on 127.0.0.1)"
-for p in 26657 26654 26651 26648 9090 9088 9086 9084 1317 1316 1315 1314 18449 18450 18480; do
+for p in 26657 26654 26651 26648 9090 9088 9086 9084 1317 1316 1315 1314 18449 18450; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then bad "port $p is already in use"; fi
 done
 [ "$FAILS" = 0 ] && ok "no conflicts found"

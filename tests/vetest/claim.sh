@@ -3,16 +3,16 @@
 #
 #   claim.sh <txid> <vout> (--wif <WIF> | --key-file <file>) \
 #            [--dest <qbtc address> | --dest-key <keyring name>] [--referrer <qbtc address>] \
-#            [--from <keyring name, default validator0>] [--tss-port <port>]
+#            [--from <keyring name, default validator0>]
 #   claim.sh --show-address (--wif <WIF> | --key-file <file>)   # print the key's addresses and exit
 #
 # --key-file holds the WIF or 64 hex characters of the private key (preferred: --wif is
 # visible in `ps`; `--wif -` reads the key from stdin). The key is never printed or logged:
-# it only reaches the local TSS emulator through its TSS_PRIVATE_KEY environment variable,
-# any temporary copy is created 0600 and removed on exit.
+# it only reaches claimsigner through stdin, and any temporary copy is created 0600 and
+# removed on exit.
 #
 # Needs: a network started by run.sh --keep (reads out/network.env), the zkprover and
-# tss-emulator binaries and the ZK setup in .cache (run.sh builds them when it runs with
+# claimsigner binaries and the ZK setup in .cache (run.sh builds them when it runs with
 # --genesis-utxo or S9), docker, curl, python3.
 set -euo pipefail
 
@@ -24,7 +24,7 @@ usage() { sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 say() { printf '%s\n' "$*" >&2; }
 
-TXID=""; VOUT=""; WIF=""; KEY_FILE=""; DEST=""; DEST_KEY=""; REFERRER=""; FROM="validator0"; TSS_PORT_ARG=""; SHOW=0
+TXID=""; VOUT=""; WIF=""; KEY_FILE=""; DEST=""; DEST_KEY=""; REFERRER=""; FROM="validator0"; SHOW=0
 POS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,7 +34,6 @@ while [ $# -gt 0 ]; do
     --dest-key) DEST_KEY="${2:?--dest-key needs a keyring name}"; shift ;;
     --referrer) REFERRER="${2:?--referrer needs a qbtc address}"; shift ;;
     --from) FROM="${2:?--from needs a keyring name}"; shift ;;
-    --tss-port) TSS_PORT_ARG="${2:?--tss-port needs a port}"; shift ;;
     --show-address) SHOW=1 ;;
     -h|--help) usage; exit 0 ;;
     -*) usage >&2; die "unknown option: $1" ;;
@@ -54,7 +53,6 @@ fi
 { [ -n "$WIF" ] || [ -n "$KEY_FILE" ]; } || { usage >&2; die "give the key with --wif or --key-file"; }
 { [ -z "$WIF" ] || [ -z "$KEY_FILE" ]; } || die "use only one of --wif and --key-file"
 { [ -z "$DEST" ] || [ -z "$DEST_KEY" ]; } || die "use only one of --dest and --dest-key"
-[ -z "$TSS_PORT_ARG" ] || [[ "$TSS_PORT_ARG" =~ ^[0-9]+$ ]] || die "--tss-port must be a number"
 for t in docker curl python3; do command -v "$t" >/dev/null 2>&1 || die "missing prerequisite: $t"; done
 
 # ------------------------------------------------------------- network settings
@@ -62,7 +60,7 @@ for t in docker curl python3; do command -v "$t" >/dev/null 2>&1 || die "missing
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 PROJECT=$VETEST_PROJECT; CHAIN_ID=$VETEST_CHAIN_ID; CACHE=$VETEST_CACHE; OUT=$VETEST_OUT; NET=$VETEST_NET
-INIT=$VETEST_INIT; BASE_TSS_PORT=$VETEST_TSS_PORT
+INIT=$VETEST_INIT
 NODE="${PROJECT}-node_0-1"
 HOME_DIR=/qbtc_data/.qbtc
 RPC="tcp://localhost:26657"          # validator 0 inside its container (rpc_port 0 in run.sh)
@@ -76,9 +74,9 @@ kk() { docker exec "$NODE" qbtcd keys "$@" --keyring-backend test --home "$HOME_
 [ "$(qq qbtc last-processed-block 2>/dev/null | jget - height '?' 2>/dev/null || echo '?')" != '?' ] \
   || die "the chain on $NODE does not answer queries yet (is it producing blocks?)"
 
-ZKPROVER="$CACHE/bin/zkprover"; TSS_BIN="$CACHE/bin/tss-emulator"; SETUP="$CACHE/zk/setup"
-for f in "$ZKPROVER" "$TSS_BIN" "$SETUP/verifying.key" "$SETUP/proving.key" "$SETUP/circuit.cs"; do
-  [ -f "$f" ] || die "missing $f: run.sh has not prepared the ZK material. Re-run it with --genesis-utxo (or S9 selected) so zkprover, tss-emulator and the setup are built into $CACHE"
+ZKPROVER="$CACHE/bin/zkprover"; SIGNER="$CACHE/bin/claimsigner"; SETUP="$CACHE/zk/setup"
+for f in "$ZKPROVER" "$SIGNER" "$SETUP/verifying.key" "$SETUP/proving.key" "$SETUP/circuit.cs"; do
+  [ -f "$f" ] || die "missing $f: run.sh has not prepared the ZK material. Re-run it with --genesis-utxo (or S9 selected) so zkprover, claimsigner and the setup are built into $CACHE"
 done
 
 # ----------------------------------------------------------------- key handling
@@ -86,9 +84,8 @@ umask 077
 WORK="$OUT/claim/manual-${TXID:0:12}-$VOUT"
 mkdir -p "$WORK"
 chmod 700 "$WORK"
-TMP_KEY=""; TSS_PID=""
+TMP_KEY=""
 cleanup() {
-  [ -z "$TSS_PID" ] || kill "$TSS_PID" 2>/dev/null || true
   [ -z "$TMP_KEY" ] || rm -f "$TMP_KEY"
   unset KEYHEX WIF 2>/dev/null || true
 }
@@ -111,34 +108,14 @@ fi
 KEYHEX=$(python3 "$LIB" key-hex "$KEY_SRC") || die "unusable private key"
 [ -z "$TMP_KEY" ] || { rm -f "$TMP_KEY"; TMP_KEY=""; }   # the hex is in memory only from here
 
-# ------------------------------------------------------------------ TSS emulator
-tss_info() { curl -sf --max-time 3 "http://127.0.0.1:$1/info" 2>/dev/null; }
-if [ -n "$TSS_PORT_ARG" ]; then
-  PORT=$TSS_PORT_ARG
-else
-  PORT=$((BASE_TSS_PORT + 1))
-  while tss_info "$PORT" >/dev/null; do PORT=$((PORT + 1)); done      # first free port above run.sh's emulator
-fi
-if tss_info "$PORT" > "$WORK/info.json"; then
-  say "reusing the TSS emulator already listening on 127.0.0.1:$PORT"
-else
-  # the key goes in through the environment, not argv, so it is not visible in ps
-  TSS_PRIVATE_KEY="$KEYHEX" "$TSS_BIN" --port "127.0.0.1:$PORT" > "$WORK/tss.log" 2>&1 &
-  TSS_PID=$!
-  end=$((SECONDS + 20))
-  until tss_info "$PORT" > "$WORK/info.json"; do
-    [ "$SECONDS" -ge "$end" ] && die "tss-emulator did not start (see $WORK/tss.log)"
-    kill -0 "$TSS_PID" 2>/dev/null || die "tss-emulator exited (see $WORK/tss.log)"
-    sleep 1
-  done
-fi
-unset KEYHEX
+# printf is a shell builtin, so the key does not show up in ps
+signer() { printf '%s' "$KEYHEX" | "$SIGNER" "$@"; }
+signer address > "$WORK/address.json" || die "could not derive the key's addresses"
 umask 022                                        # the claim message must be readable inside the container
-HASH160=$(jget "$WORK/info.json" address_hash)
-[[ "$HASH160" =~ ^[0-9a-f]{40}$ ]] || die "the emulator returned no address hash"
+HASH160=$(jget "$WORK/address.json" hash160)
 say "key address hash (Hash160): $HASH160"
-say "  P2WPKH: $(python3 "$LIB" bech32-p2wpkh "$HASH160")"
-say "  P2PKH:  $(python3 "$LIB" base58-p2pkh "$HASH160")"
+say "  P2WPKH: $(jget "$WORK/address.json" p2wpkh)"
+say "  P2PKH:  $(jget "$WORK/address.json" p2pkh)"
 if [ "$SHOW" = 1 ]; then exit 0; fi
 
 # ------------------------------------------------------------------ the UTXO
@@ -181,12 +158,15 @@ bal() { qq bank balances "$DEST" 2>/dev/null | jget - balances.0.amount 0 2>/dev
 BAL_BEFORE=$(bal)
 say "destination $DEST (balance before: $BAL_BEFORE), claimer key $FROM ($CLAIMER)"
 
-# ------------------------------------------------------------------ proof, message
+# ------------------------------------------------------------------ signature, proof
+TARGET=(--chain-id "$CHAIN_ID" --bitcoin-address "$BTC_ADDR" --claimer "$CLAIMER" --receiver "$DEST" --referrer "$REFERRER")
+MSG=$("$ZKPROVER" message "${TARGET[@]}" 2> "$WORK/message.log") || die "zkprover message failed, see $WORK/message.log"
+SIG=$(signer sign "$MSG") || die "signing the claim message failed"
+unset KEYHEX
 say "generating the PLONK proof (about half a minute, several GB of RAM)..."
 t0=$SECONDS
 MSG_NAME="claim_msg_${TXID:0:12}_${VOUT}.json"
-"$ZKPROVER" prove --tss-url "http://127.0.0.1:$PORT" --chain-id "$CHAIN_ID" \
-  --bitcoin-address "$BTC_ADDR" --claimer "$CLAIMER" --receiver "$DEST" --referrer "$REFERRER" --utxo "$TXID:$VOUT" \
+"$ZKPROVER" prove "${TARGET[@]}" --signature "$SIG" --utxo "$TXID:$VOUT" \
   --setup-dir "$SETUP" -o "$NET/validator0/$MSG_NAME" > "$WORK/prove.log" 2>&1 \
   || die "zkprover prove failed, see $WORK/prove.log"
 say "proof generated in $((SECONDS - t0))s"

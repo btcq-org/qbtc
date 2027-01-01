@@ -10,7 +10,6 @@ import (
 
 	"github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/btcq-org/qbtc/x/qbtc/zk"
-	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/spf13/cobra"
 )
 
@@ -29,8 +28,9 @@ Flow:
   4. qbtcd tx qbtc claim-with-proof <output file> --from <key>
 
 Any wallet that signs messages works (Electrum, Sparrow, Ledger, Trezor,
-Bitcoin Core for legacy addresses). A TSS/MPC signer can be used instead
-with --tss-url. The proof hides both the signature and the public key.
+Bitcoin Core for legacy addresses), and so does a TSS/MPC signer whose
+signature is encoded as BIP-137. The proof hides both the signature and the
+public key.
 
 Uses PLONK proof system with Hermez Powers of Tau ceremony SRS.`,
 	}
@@ -225,7 +225,6 @@ func proveCmd() *cobra.Command {
 		target     claimTarget
 		utxoFlags  []string
 		signature  string
-		tssURL     string
 		setupDir   string
 		outputFile string
 	)
@@ -237,11 +236,10 @@ func proveCmd() *cobra.Command {
 claim message, and write the MsgClaimWithProof JSON that
 'qbtcd tx qbtc claim-with-proof' submits.
 
-The signature comes from one of:
-  --signature <base64>   a BIP-137 signature of 'zkprover message' output,
-                         made by your Bitcoin wallet
-  --tss-url <url>        a TSS/MPC signer exposing POST /sign; it signs the
-                         32-byte BIP-137 digest of the claim message
+--signature is the base64 BIP-137 signature of the 'zkprover message' output,
+made by your Bitcoin wallet. A TSS/MPC signer signs the digest that command
+prints, and encodes the result as base64(31 + recovery id || R || S), with R
+and S padded to 32 bytes.
 
 The proof hides the signature and public key; only SHA256 of the compressed
 public key is revealed, which the chain checks against the address.`,
@@ -259,28 +257,15 @@ public key is revealed, which the chain checks against the address.`,
 				}
 				target.utxos = append(target.utxos, ref)
 			}
-			if (signature == "") == (tssURL == "") {
-				return fmt.Errorf("exactly one of --signature or --tss-url is required; run 'zkprover message' to get the text to sign")
+			if signature == "" {
+				return fmt.Errorf("--signature is required; run 'zkprover message' to get the text to sign")
 			}
 
 			fmt.Fprintf(os.Stderr, "Claim message: %s\n", target.messageText())
 
-			var (
-				params zk.ProofParams
-				pubKey *btcec.PublicKey
-				err    error
-			)
-			if signature != "" {
-				params, pubKey, err = signatureFromWallet(target, signature)
-				if err != nil {
-					return fmt.Errorf("invalid wallet signature: %w", err)
-				}
-			} else {
-				fmt.Fprintf(os.Stderr, "Requesting signature from TSS at %s...\n", tssURL)
-				params, pubKey, err = signatureFromTSS(target, tssURL)
-				if err != nil {
-					return err
-				}
+			params, pubKey, err := signatureFromWallet(target, signature)
+			if err != nil {
+				return fmt.Errorf("invalid signature: %w", err)
 			}
 			if err := zk.CheckPubKeyOwnsAddress(pubKey, target.bitcoinAddress); err != nil {
 				return fmt.Errorf("signature was not made by the key of %s: %w", target.bitcoinAddress, err)
@@ -322,8 +307,7 @@ public key is revealed, which the chain checks against the address.`,
 
 	addTargetFlags(cmd, &target)
 	cmd.Flags().StringArrayVar(&utxoFlags, "utxo", nil, "UTXO to claim as txid:vout (repeatable, at least one)")
-	cmd.Flags().StringVar(&signature, "signature", "", "Base64 BIP-137 signature of the claim message from your Bitcoin wallet")
-	cmd.Flags().StringVar(&tssURL, "tss-url", "", "URL of a TSS signer API that signs the claim digest (e.g. http://localhost:8080)")
+	cmd.Flags().StringVar(&signature, "signature", "", "Base64 BIP-137 signature of the claim message (required)")
 	cmd.Flags().StringVar(&setupDir, "setup-dir", "./zk-setup", "Directory containing setup files")
 	cmd.Flags().StringVarP(&outputFile, "output", "o", "", "Output file for the MsgClaimWithProof JSON (defaults to stdout)")
 

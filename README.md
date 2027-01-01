@@ -130,8 +130,7 @@ qbtc/
 ├── bitcoin/               # Bitcoin indexer
 ├── cmd/
 │   ├── qbtcd/            # Main chain daemon
-│   ├── zkprover/         # ZK proof generation CLI
-│   └── tss-emulator/     # TSS signer emulator for testing
+│   └── zkprover/         # ZK proof generation CLI
 ├── common/                # Shared types and utilities
 ├── constants/             # Chain constants
 ├── docs/                  # Documentation

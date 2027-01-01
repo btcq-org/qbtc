@@ -86,8 +86,6 @@ jobs:
             pkgs: ./x/qbtc/keeper
           - name: zk
             pkgs: ./x/qbtc/zk
-          - name: dkls-tss
-            pkgs: ./cmd/dkls-tss
           - name: e2e
             pkgs: ./tests/e2e/qbtc
           - name: rest
@@ -107,6 +105,6 @@ jobs:
         run: |
           pkgs='${{ matrix.pkgs }}'
           if [ "$pkgs" = rest ]; then
-            pkgs=$(go list ./... | grep -vE '/x/qbtc/keeper$|/x/qbtc/zk$|/cmd/dkls-tss$|/tests/e2e/qbtc$' | tr '\n' ' ')
+            pkgs=$(go list ./... | grep -vE '/x/qbtc/keeper$|/x/qbtc/zk$|/tests/e2e/qbtc$' | tr '\n' ' ')
           fi
           make test-all TEST_PKGS="$pkgs"
