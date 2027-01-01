@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Helpers for tests/vetest/run.sh (Python 3.8+, stdlib only).
 
-    vetest_lib.py bech32-p2wpkh HASH160_HEX
-    vetest_lib.py base58-p2pkh HASH160_HEX
     vetest_lib.py genesis-patch --net DIR [--enable-height N] [--utxo-file F] [--vk-file F]
     vetest_lib.py genesis-utxos --out F [--base F] SPEC...   (SPEC = txid:vout:amount_sats:address)
     vetest_lib.py key-hex FILE                               (WIF or 64 hex chars -> 32-byte hex)
@@ -41,24 +39,6 @@ def _polymod(values):
         for i in range(5):
             chk ^= gen[i] if ((b >> i) & 1) else 0
     return chk
-
-
-def bech32_encode(hrp, witver, program):
-    charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-    acc, bits, data = 0, 0, [witver]
-    for byte in program:
-        acc = (acc << 8) | byte
-        bits += 8
-        while bits >= 5:
-            bits -= 5
-            data.append((acc >> bits) & 31)
-    if bits:
-        data.append((acc << (5 - bits)) & 31)
-    values = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + data
-    const = 1  # bech32 (BIP173), witness version 0
-    pm = _polymod(values + [0] * 6) ^ const
-    checksum = [(pm >> 5 * (5 - i)) & 31 for i in range(6)]
-    return hrp + "1" + "".join(charset[d] for d in data + checksum)
 
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -173,22 +153,6 @@ def fail(msg):
 
 
 # ---------------------------------------------------------------- commands
-
-
-def cmd_p2pkh(a):
-    import hashlib
-    body = b"\x00" + bytes.fromhex(a.hash160)
-    raw = body + hashlib.sha256(hashlib.sha256(body).digest()).digest()[:4]
-    n = int.from_bytes(raw, "big")
-    out = ""
-    while n:
-        n, r = divmod(n, 58)
-        out = B58[r] + out
-    print("1" * (len(raw) - len(raw.lstrip(b"\0"))) + out)
-
-
-def cmd_bech32(a):
-    print(bech32_encode("bc", 0, bytes.fromhex(a.hash160)))
 
 
 def cmd_genesis_patch(a):
@@ -477,14 +441,6 @@ def cmd_jget(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-
-    p = sub.add_parser("bech32-p2wpkh")
-    p.add_argument("hash160")
-    p.set_defaults(fn=cmd_bech32)
-
-    p = sub.add_parser("base58-p2pkh")
-    p.add_argument("hash160")
-    p.set_defaults(fn=cmd_p2pkh)
 
     p = sub.add_parser("genesis-patch")
     p.add_argument("--net", required=True)

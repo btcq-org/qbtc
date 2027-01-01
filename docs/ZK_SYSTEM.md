@@ -649,7 +649,6 @@ Prior to the RIPEMD160-out-of-circuit change: ~1.3M constraints, ~36s proof, ~5 
 | `x/qbtc/keeper/genesis.go`                     | VK loading from genesis         |
 | `x/qbtc/keeper/handle_msg_claim_with_proof.go` | On-chain claim handler          |
 | `cmd/zkprover/main.go`                         | CLI proof generation tool       |
-| `cmd/tss-emulator/main.go`                     | TSS signer emulator for testing |
 
 ### 11.3 Tests
 
@@ -691,26 +690,15 @@ Add `--receiver qbtc1...` to both commands to send the coins elsewhere, and `--r
 
 ### A.2 With a TSS/MPC Signer
 
-`zkprover prove --tss-url http://host:port ...` asks the signer for a signature over the 32-byte BIP-137 digest of the claim text (printed on stderr by `zkprover message`).
+The signer signs the 32-byte BIP-137 digest of the claim text, which `zkprover message` prints on stderr. Encode its ECDSA signature as a 65-byte BIP-137 signature and pass the base64 to `zkprover prove --signature`, as in A.1:
 
-**Endpoint**: `POST /sign`
+| Bytes | Value                                     |
+| ----- | ----------------------------------------- |
+| 0     | `31 + recovery id` (recovery id 0 to 3)   |
+| 1-32  | `R`, big-endian, left-padded with zeros   |
+| 33-64 | `S`, big-endian, left-padded with zeros   |
 
-**Request**: JSON object with `message_hash` field (the digest, 64 hex characters)
-
-**Response**: JSON object with:
-
-- `signature.r`: 32-byte scalar (big-endian hex)
-- `signature.s`: 32-byte scalar (big-endian hex)
-- `signature.v`: Recovery ID (0 or 1)
-- `public_key`: 33-byte compressed SEC1 format (66 hex characters)
-
-### A.3 TSS Emulator
-
-For testing, use the provided emulator:
-
-```bash
-tss-emulator --port :8080 --private-key <32-byte-hex>
-```
+The public key is recovered from the signature, so the signer does not need to return it.
 
 ---
 

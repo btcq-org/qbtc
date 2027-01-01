@@ -12,18 +12,19 @@ logs, chain state and the real mainnet hashes.
 | `preflight.sh` | checks tools, Docker, ports, disk, RAM and reachability (`run.sh --check`) |
 | `btc_proxy.py` | stdlib-only bitcoind-style RPC server over mempool.space / Blockstream (or a real bitcoind), with per-validator fault modes |
 | `vetest_lib.py` | log analysis, genesis patching and claim message helpers |
+| `claimsigner/` | signs claim messages with a local key, for `zkprover prove --signature` |
 | `Dockerfile` | qbtcd image; `EXTRA_TAGS=vetest_malicious` builds the malicious-proposer variant |
 
 ## Server prerequisites
 
 Linux with bash, GNU coreutils, `curl`, `git`, `python3` (3.8+), Docker with
 compose v2 and BuildKit, and Go 1.26.x on the host (only used to build `zkprover`
-and `tss-emulator` for S9). Roughly 15 GB free disk (images, about 0.5 GB of
+and `claimsigner` for S9). Roughly 15 GB free disk (images, about 0.5 GB of
 mainnet blocks, the 2.4 GB Hermez ptau and the proving key), 16 GB RAM or more
 for S9 (the PLONK setup and proof use several GB), and outbound access to
 mempool.space or blockstream.info, Docker Hub, the Go
 module proxy and circom.info. Free host ports: 26657/26654/26651/26648 (CometBFT
-RPC), 9090/9088/9086 (gRPC), 18449, 18450 and 18480. REST is off on every
+RPC), 9090/9088/9086 (gRPC), 18449 and 18450. REST is off on every
 validator (the harness queries through `docker exec`), and validator 3 also
 runs with gRPC off.
 
@@ -106,7 +107,7 @@ Validators have equal stake, so one validator is 25% of the power.
 | S6 One validator offline | `docker stop` validator 3: consensus and ingestion continue (3/4); restart: it catches up, refills its block cache (`btc block cached`) and its votes return (4/4) |
 | S7 Two validators offline | with two of four validators stopped (50% < 2/3) the chain halts for >= 35 s; after restarting both it recovers and ingestion continues |
 | S8 Malicious proposer | validator 0 restarted on the `vetest_malicious` image with `QBTC_VETEST_MALICIOUS=forge`, then `noevidence`: the other nodes log `rejecting proposal`, the chain keeps committing through other proposers, applied hashes equal mainnet; blocks are fed one at a time so validator 0 always has something to forge (`forge` keeps the header and only the coinbase transaction); the honest image is always restored afterwards, also on failure (`run.sh --restore-honest` does it by hand) |
-| S9 Claim | a fresh secp256k1 key (signing the BIP-137 claim message through the TSS emulator) owns a P2WPKH genesis UTXO; `zkprover` makes the PLONK proof bound to the chain ID, the address and a fresh qbtc address and writes the `MsgClaimWithProof`, which is submitted with `tx qbtc claim-with-proof`; the destination balance equals the entitled amount, the UTXO's entitled amount is 0, and an identical second claim is rejected |
+| S9 Claim | a fresh secp256k1 key (`claimsigner` signs the `zkprover message` text with it, as a wallet would) owns a P2WPKH genesis UTXO; `zkprover` makes the PLONK proof bound to the chain ID, the address and a fresh qbtc address and writes the `MsgClaimWithProof`, which is submitted with `tx qbtc claim-with-proof`; the destination balance equals the entitled amount, the UTXO's entitled amount is 0, and an identical second claim is rejected |
 
 S7 note: with four equal validators, two offline leaves 50% of the power, so the
 chain halts (it would also halt at exactly 2/3, since more than 2/3 is required).
@@ -124,7 +125,7 @@ ante handler waives the fee) with the fresh address as `receiver`.
 ## Claiming your own UTXOs
 
 `claim.sh` claims one UTXO on a network left running by `run.sh --keep`, with the
-same machinery as S9 (TSS emulator, cached `zkprover` and PLONK setup,
+same machinery as S9 (`claimsigner`, cached `zkprover` and PLONK setup,
 `tx qbtc claim-with-proof`). `run.sh` writes the network settings to
 `out/network.env` once the chain is up; `claim.sh` reads them. The ZK material
 is built by `run.sh` only when S9 is selected or `--genesis-utxo` is given.
@@ -132,17 +133,15 @@ is built by `run.sh` only when S9 is selected or `--genesis-utxo` is given.
 **Warning: use a fresh key that holds a small amount.** The key is handled by a
 test-grade tool on a shared server. `claim.sh` never prints it, and reads it
 from `--key-file` (preferred; `--wif` is visible in `ps`, `--wif -` reads stdin).
-It reaches the local TSS emulator only through its `TSS_PRIVATE_KEY` environment
-variable, and any temporary copy is 0600 and deleted on exit. The proof also
-reveals nothing about the key, but the chain is a test chain: do not use a key
-that protects real funds.
+It reaches `claimsigner` only through stdin, and any temporary copy is 0600 and
+deleted on exit. The proof also reveals nothing about the key, but the chain is
+a test chain: do not use a key that protects real funds.
 
 ```bash
 umask 077; echo 'KwDi...your-WIF' > ~/claim.key       # compressed WIF or 64 hex chars
 tests/vetest/claim.sh <txid> <vout> --key-file ~/claim.key
 #   optional: --dest <qbtc address> | --dest-key <keyring name>   (default: a new key claim-dest-<txid8>-<vout>)
 #             --from <keyring name>                              (default validator0, pays the fee-free tx)
-#             --tss-port <port>                                  (default: first free port above 18480)
 #             --referrer <qbtc address>                          (signed into the claim message; paid from the referral pool)
 ```
 
