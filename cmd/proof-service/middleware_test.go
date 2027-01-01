@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"net/http"
@@ -6,9 +6,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
+	"github.com/btcq-org/qbtc/cmd/proof-service/config"
+	"github.com/btcq-org/qbtc/cmd/proof-service/metrics"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
+	"github.com/rs/zerolog"
 )
 
 func testMetrics() *metrics.Metrics { return metrics.NewMetrics() }
@@ -99,4 +101,46 @@ func TestConcurrencyMiddleware_Race(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestCORS(t *testing.T) {
+	const allowed = "https://claim.example"
+	request := func(cfg config.Config, method, origin string) *httptest.ResponseRecorder {
+		svc := &Service{cfg: cfg, logger: zerolog.Nop(), metrics: testMetrics(), provingSem: make(chan struct{})}
+		req := httptest.NewRequest(method, "/prove", nil)
+		req.Header.Set(echo.HeaderOrigin, origin)
+		if method == http.MethodOptions {
+			req.Header.Set(echo.HeaderAccessControlRequestMethod, http.MethodPost)
+		}
+		rec := httptest.NewRecorder()
+		svc.buildHandler().ServeHTTP(rec, req)
+		return rec
+	}
+	withCORS := config.Config{CORSAllowedOrigins: []string{allowed}}
+
+	// The preflight is answered by the CORS middleware: the proving slots
+	// (none free here) are never reached.
+	rec := request(withCORS, http.MethodOptions, allowed)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight: expected 204, got %d", rec.Code)
+	}
+	if got := rec.Header().Get(echo.HeaderAccessControlAllowOrigin); got != allowed {
+		t.Fatalf("preflight: allow-origin = %q, want %q", got, allowed)
+	}
+
+	// A refused request still carries the header, so the page can read the error.
+	rec = request(withCORS, http.MethodPost, allowed)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("post: expected 503 with no free slot, got %d", rec.Code)
+	}
+	if got := rec.Header().Get(echo.HeaderAccessControlAllowOrigin); got != allowed {
+		t.Fatalf("post: allow-origin = %q, want %q", got, allowed)
+	}
+
+	if got := request(withCORS, http.MethodPost, "https://other.example").Header().Get(echo.HeaderAccessControlAllowOrigin); got != "" {
+		t.Fatalf("other origin: allow-origin = %q, want none", got)
+	}
+	if got := request(config.Config{}, http.MethodPost, allowed).Header().Get(echo.HeaderAccessControlAllowOrigin); got != "" {
+		t.Fatalf("unset config: allow-origin = %q, want none", got)
+	}
 }

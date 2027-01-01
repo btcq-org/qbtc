@@ -1,9 +1,9 @@
-package proofservice
+package main
 
 import (
 	"net/http"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
+	"github.com/btcq-org/qbtc/cmd/proof-service/metrics"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
 	"github.com/rs/zerolog"

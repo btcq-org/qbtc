@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/btcq-org/qbtc/proof-service/metrics"
+	"github.com/btcq-org/qbtc/cmd/proof-service/metrics"
 	"github.com/btcq-org/qbtc/x/qbtc/types"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
@@ -44,8 +44,9 @@ type ProveRequest struct {
 	ChainID string `json:"chain_id,omitempty"`
 
 	// Broadcast, if true, submits the resulting MsgClaimWithProof to the chain
-	// after proof generation. Requires broadcast_grpc_addr and broadcast_priv_key_hex
-	// to be configured in the service config.
+	// after proof generation. Requires broadcast_grpc_addr and
+	// broadcast_priv_key_hex_list to be configured in the service config. To
+	// submit a proof made elsewhere, use POST /broadcast.
 	Broadcast bool `json:"broadcast,omitempty"`
 }
 
@@ -97,9 +98,10 @@ type HealthResponse struct {
 
 // buildHandler builds the echo router with its middleware. Recover, request ID
 // and access logging wrap every route; the expensive /prove path additionally
-// gets the body-size cap and the concurrency bound. /health and /metrics stay
-// cheap so probes and scrapers keep working. The existing net/http handlers are
-// mounted unchanged via echo.WrapHandler.
+// gets the body-size cap and the concurrency bound, and /broadcast the
+// body-size cap: it holds no proving slot, as verifying a proof takes
+// milliseconds. /health and /metrics stay cheap so probes and scrapers keep
+// working.
 func (s *Service) buildHandler() http.Handler {
 	e := echo.New()
 	e.HideBanner = true
@@ -108,18 +110,30 @@ func (s *Service) buildHandler() http.Handler {
 	e.Use(echomw.Recover())
 	e.Use(echomw.RequestID())
 	e.Use(requestLogger(s.logger))
+	if len(s.cfg.CORSAllowedOrigins) > 0 {
+		// Router level, so a preflight is answered before any route
+		// middleware and never holds a proving slot.
+		e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
+			AllowOrigins: s.cfg.CORSAllowedOrigins,
+			AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodOptions},
+			AllowHeaders: []string{echo.HeaderContentType},
+		}))
+	}
+
+	var bodyLimitMW []echo.MiddlewareFunc
+	if s.cfg.MaxRequestBytes > 0 {
+		bodyLimitMW = append(bodyLimitMW, echomw.BodyLimit(strconv.FormatInt(s.cfg.MaxRequestBytes, 10)))
+	}
 
 	// Protective controls for the expensive /prove path, ordered so a proving
 	// slot is only ever held once the request has passed the cheaper checks.
-	proveMW := make([]echo.MiddlewareFunc, 0, 2)
-	if s.cfg.MaxRequestBytes > 0 {
-		proveMW = append(proveMW, echomw.BodyLimit(strconv.FormatInt(s.cfg.MaxRequestBytes, 10)))
-	}
+	proveMW := append([]echo.MiddlewareFunc{}, bodyLimitMW...)
 	if s.provingSem != nil {
 		proveMW = append(proveMW, concurrencyMiddleware(s.provingSem, s.metrics))
 	}
 
 	e.POST("/prove", echo.WrapHandler(http.HandlerFunc(s.handleProve)), proveMW...)
+	e.POST("/broadcast", echo.WrapHandler(http.HandlerFunc(s.handleBroadcast)), bodyLimitMW...)
 	e.GET("/health", echo.WrapHandler(http.HandlerFunc(s.handleHealth)))
 	e.GET("/metrics", echo.WrapHandler(promhttp.Handler()))
 
@@ -127,71 +141,43 @@ func (s *Service) buildHandler() http.Handler {
 }
 
 func (s *Service) handleHealth(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	resp := HealthResponse{
+	s.writeJSON(w, http.StatusOK, HealthResponse{
 		Status:      "healthy",
 		SetupLoaded: s.cs != nil && s.pk != nil,
-	}
-
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode health response")
-	}
+	})
 }
 
 func (s *Service) handleProve(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
 
-	// Only accept POST
-	if r.Method != http.MethodPost {
-		s.writeError(w, http.StatusMethodNotAllowed, "INVALID_REQUEST", "only POST method allowed", "")
-		return
-	}
-
-	// Parse request
 	var req ProveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		s.writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", err.Error())
+		s.writeJSON(w, http.StatusBadRequest, &ErrorResponse{
+			Error:   "invalid JSON body",
+			Code:    "INVALID_REQUEST",
+			Details: err.Error(),
+		})
 		return
 	}
 
-	// Validate and generate proof
 	resp, httpCode, errResp := s.generateProof(r.Context(), req)
 	if errResp != nil {
 		s.metrics.IncrCounter(metrics.MetricProofsFailed)
-		s.writeErrorStruct(w, httpCode, errResp)
+		s.writeJSON(w, httpCode, errResp)
 		return
 	}
 
-	// Success
 	s.metrics.IncrCounter(metrics.MetricProofsGenerated)
 	s.metrics.ObserveHistogram(metrics.MetricProofDuration, time.Since(startTime).Seconds())
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
 	s.logger.Info().Str("claimer_address", req.ClaimerAddress).Msg("successfully generated proof")
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode prove response")
-	}
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Service) writeError(w http.ResponseWriter, status int, code, msg, details string) {
+func (s *Service) writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(ErrorResponse{
-		Error:   msg,
-		Code:    code,
-		Details: details,
-	}); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode error response")
-	}
-}
-
-func (s *Service) writeErrorStruct(w http.ResponseWriter, status int, resp *ErrorResponse) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		s.logger.Error().Err(err).Msg("failed to encode error response")
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		s.logger.Error().Err(err).Msg("failed to encode response")
 	}
 }

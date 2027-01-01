@@ -1,3 +1,5 @@
+// Command proof-service is an HTTP service that makes claim proofs and submits
+// claims to the qbtc chain.
 package main
 
 import (
@@ -7,8 +9,7 @@ import (
 	"os"
 	"os/signal"
 
-	proofservice "github.com/btcq-org/qbtc/proof-service"
-	proofConfig "github.com/btcq-org/qbtc/proof-service/config"
+	"github.com/btcq-org/qbtc/cmd/proof-service/config"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	flag "github.com/spf13/pflag"
@@ -39,36 +40,22 @@ func main() {
 		return
 	}
 
-	// Load config
-	var cfg *proofConfig.Config
-	var err error
-	if *configPath != "" {
-		cfg, err = proofConfig.GetConfig(*configPath)
-	} else {
-		cfg, err = proofConfig.GetConfig()
-	}
+	cfg, err := config.GetConfig(*configPath)
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to load config")
 	}
 
-	// Setup context with signal handling
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	// Create and start service
-	service, err := proofservice.NewService(*cfg)
+	service, err := NewService(*cfg)
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to create proof-service")
 	}
 
-	if err := service.Start(ctx); err != nil {
-		log.Fatal().Err(err).Msg("failed to start proof-service")
+	if err := service.Run(ctx); err != nil {
+		log.Fatal().Err(err).Msg("proof-service failed")
 	}
-
-	// Wait for shutdown signal
-	<-ctx.Done()
-	log.Info().Msg("received shutdown signal")
-	service.Stop()
 }
 
 func initLog(level string, pretty bool) {

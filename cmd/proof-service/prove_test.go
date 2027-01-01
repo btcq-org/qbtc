@@ -1,4 +1,4 @@
-package proofservice
+package main
 
 import (
 	"bytes"

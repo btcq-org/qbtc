@@ -39,6 +39,11 @@ type Config struct {
 	// chars each) used to sign and broadcast claim txs. Keys are selected in round-robin order.
 	// Leave empty to disable broadcasting.
 	BroadcastPrivKeyHexList []string `mapstructure:"broadcast_priv_key_hex_list" json:"-"`
+
+	// CORSAllowedOrigins lists the browser origins (e.g. "https://claim.qbtc.net")
+	// allowed to call the service from a web page, such as the claim web app.
+	// Leave empty to send no CORS headers.
+	CORSAllowedOrigins []string `mapstructure:"cors_allowed_origins" json:"cors_allowed_origins,omitempty"`
 }
 
 // DefaultConfig returns a Config with sensible defaults.
@@ -56,7 +61,7 @@ func DefaultConfig() *Config {
 // GetConfig loads configuration from the specified path.
 // If configPath is a directory, it looks for config.json inside it.
 // If configPath is empty, it looks for config.json in the current directory.
-func GetConfig(configPath ...string) (*Config, error) {
+func GetConfig(configPath string) (*Config, error) {
 	viper.Reset()
 	viper.SetConfigType("json")
 
@@ -70,17 +75,16 @@ func GetConfig(configPath ...string) (*Config, error) {
 	viper.SetDefault("max_concurrent_proofs", def.MaxConcurrentProofs)
 	viper.SetDefault("max_request_bytes", def.MaxRequestBytes)
 
-	if len(configPath) == 1 && configPath[0] != "" {
-		path := configPath[0]
-		info, err := os.Stat(path)
+	if configPath != "" {
+		info, err := os.Stat(configPath)
 		if err != nil {
-			return nil, fmt.Errorf("error accessing config path %s: %w", path, err)
+			return nil, fmt.Errorf("error accessing config path %s: %w", configPath, err)
 		}
 		if info.IsDir() {
 			viper.SetConfigName("config")
-			viper.AddConfigPath(path)
+			viper.AddConfigPath(configPath)
 		} else {
-			viper.SetConfigFile(path)
+			viper.SetConfigFile(configPath)
 		}
 	} else {
 		viper.SetConfigName("config")

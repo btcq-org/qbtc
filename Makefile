@@ -276,7 +276,7 @@ docker-build-proof-service:
 docker-run-proof-service:
 	docker run --rm -it -p 8090:8090 \
     -v ./zk-setup:/app/zk-setup \
-    -v ./proof-service/config.sample.json:/app/config.json \
+    -v ./cmd/proof-service/config.sample.json:/app/config.json \
     proof-service
 
 setup-prover:

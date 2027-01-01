@@ -316,6 +316,7 @@ public key is revealed, which the chain checks against the address.`,
 				fmt.Fprintf(os.Stderr, "Claim message saved to: %s\n", outputFile)
 			}
 			fmt.Fprintln(os.Stderr, "Submit it with: qbtcd tx qbtc claim-with-proof <file> --from <key>")
+			fmt.Fprintln(os.Stderr, "or, without a qbtc account, POST the file to a proof-service /broadcast endpoint")
 			return nil
 		},
 	}
