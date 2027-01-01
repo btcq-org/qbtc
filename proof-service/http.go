@@ -111,6 +111,15 @@ func (s *Service) buildHandler() http.Handler {
 	e.Use(echomw.Recover())
 	e.Use(echomw.RequestID())
 	e.Use(requestLogger(s.logger))
+	if len(s.cfg.CORSAllowedOrigins) > 0 {
+		// Router level, so a preflight is answered before any route
+		// middleware and never holds a proving slot.
+		e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
+			AllowOrigins: s.cfg.CORSAllowedOrigins,
+			AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodOptions},
+			AllowHeaders: []string{echo.HeaderContentType},
+		}))
+	}
 
 	var bodyLimitMW []echo.MiddlewareFunc
 	if s.cfg.MaxRequestBytes > 0 {

@@ -39,6 +39,11 @@ type Config struct {
 	// chars each) used to sign and broadcast claim txs. Keys are selected in round-robin order.
 	// Leave empty to disable broadcasting.
 	BroadcastPrivKeyHexList []string `mapstructure:"broadcast_priv_key_hex_list" json:"-"`
+
+	// CORSAllowedOrigins lists the browser origins (e.g. "https://claim.qbtc.net")
+	// allowed to call the service from a web page, such as the claim web app.
+	// Leave empty to send no CORS headers.
+	CORSAllowedOrigins []string `mapstructure:"cors_allowed_origins" json:"cors_allowed_origins,omitempty"`
 }
 
 // DefaultConfig returns a Config with sensible defaults.

@@ -13,6 +13,11 @@ Broadcasting needs `broadcast_grpc_addr` and `broadcast_priv_key_hex_list` in
 the config. The service signs claim transactions with those keys; claims are
 free, so the keys need an account on chain but no balance.
 
+To be called from a web page on another origin, such as the
+[claim web app](https://github.com/btcq-org/claim-web-app), list that origin
+in `cors_allowed_origins` (for example `["https://claim.qbtc.net"]`). The
+service sends no CORS headers while the list is empty.
+
 ## `POST /broadcast`
 
 For users who do not want to send their Bitcoin signature to anyone. They sign
