@@ -505,7 +505,7 @@ All three are computationally infeasible.
 **Argument**:
 
 1. SignatureR, SignatureS, PublicKeyX, PublicKeyY are marked as secret inputs
-2. PLONK is zero-knowledge: proofs are simulatable without witness
+2. PLONK is zero-knowledge: proofs are simulatable without witness. This needs every commitment in the proof to be blinded, including the three parts the quotient is split into. gnark randomises that split only with `backend.WithStatisticalZeroKnowledge()`, which `GenerateProof` passes. Without it the three commitments are a fixed function of the witness and no simulator is known (Sefranek, "How (Not) to Simulate PLONK", 2024). The option changes only the prover: proofs keep their size and the verifier is unchanged, so proofs made with or without it are all accepted
 3. Only public inputs (hashes) are revealed
 
 #### 9.2.3 Front-Running Resistance

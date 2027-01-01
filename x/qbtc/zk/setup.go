@@ -18,6 +18,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/bn254/kzg"
 	"github.com/consensys/gnark/backend"
 	"github.com/consensys/gnark/backend/plonk"
+	"github.com/consensys/gnark/backend/witness"
 	"github.com/consensys/gnark/constraint"
 	"github.com/consensys/gnark/constraint/solver"
 	"github.com/consensys/gnark/frontend"
@@ -441,6 +442,19 @@ type ProofParams struct {
 // GenerateProof generates a PLONK proof that proves ownership of a Bitcoin address
 // using an ECDSA signature. The signature and public key are private inputs.
 func (p *Prover) GenerateProof(params ProofParams) ([]byte, error) {
+	w, err := claimWitness(params)
+	if err != nil {
+		return nil, err
+	}
+	// WithStatisticalZeroKnowledge also randomises how the quotient is split
+	// into its three committed parts. Without it those commitments are a fixed
+	// function of the witness, and the proof is not zero-knowledge in the
+	// proven sense. It changes nothing for the verifier or the proof's size.
+	return p.prove(w, backend.WithStatisticalZeroKnowledge())
+}
+
+// claimWitness assigns the circuit's inputs for a claim.
+func claimWitness(params ProofParams) (witness.Witness, error) {
 	// Create witness assignment
 	assignment := &BTCPubKeyOwnershipCircuit{}
 
@@ -475,15 +489,17 @@ func (p *Prover) GenerateProof(params ProofParams) ([]byte, error) {
 	}
 
 	// Create the full witness
-	witness, err := frontend.NewWitness(assignment, ecc.BN254.ScalarField())
+	w, err := frontend.NewWitness(assignment, ecc.BN254.ScalarField())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create witness: %w", err)
 	}
+	return w, nil
+}
 
-	// Generate the PLONK proof with explicit solver parallelism
-	proof, err := plonk.Prove(p.cs, p.pk, witness,
-		backend.WithSolverOptions(solver.WithNbTasks(runtime.NumCPU())),
-	)
+// prove makes and serializes a PLONK proof, with explicit solver parallelism.
+func (p *Prover) prove(w witness.Witness, opts ...backend.ProverOption) ([]byte, error) {
+	opts = append([]backend.ProverOption{backend.WithSolverOptions(solver.WithNbTasks(runtime.NumCPU()))}, opts...)
+	proof, err := plonk.Prove(p.cs, p.pk, w, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate proof: %w", err)
 	}
