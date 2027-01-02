@@ -2,13 +2,18 @@
 set -e
 
 # ========== DEFAULTS ==========
-DEFAULT_VERSION="1.0.22"
-GITHUB_REPO="btcq-org/qbtc"
+DEFAULT_VERSION="1.2.0"
+GITHUB_REPO="qbtc-net/qbtc"
 INSTALL_DIR="/usr/local/bin"
 QBTCD_HOME="$HOME/.qbtc"
 ARCH="linux-amd64"
-GENESIS_URL="https://sgp1.vultrobjects.com/genesis/genesis.json"
-GENESIS_BIN_URL="https://sgp1.vultrobjects.com/genesis/genesis-954355.bin"
+# genesis.json is an asset of the release being installed; its URL is set in
+# init_qbtcd, once the version is known. QBTC_GENESIS_URL overrides it.
+GENESIS_URL="${QBTC_GENESIS_URL:-}"
+# The qbtc-1 genesis.bin snapshot is hosted outside GitHub and its URL is not
+# yet published. Set QBTC_GENESIS_BIN_URL to download it from a mirror; it is
+# still checked against the hash in the release's sha256sum.txt.
+GENESIS_BIN_URL="${QBTC_GENESIS_BIN_URL:-}"
 COSMOVISOR_URL="https://github.com/cosmos/cosmos-sdk/releases/download/cosmovisor%2Fv1.7.1/cosmovisor-v1.7.1-linux-amd64.tar.gz"
 # From SHA256SUMS-cosmovisor-v1.7.1.txt in the cosmovisor v1.7.1 release.
 COSMOVISOR_SHA256="014d9a9f8b5b3322642b450943e8fd5323a9b805f26aec9b24d52cc7c4c3bcff"
@@ -127,8 +132,8 @@ Environment Variables:
 
 Examples:
     $(basename "$0")                     # Install default version interactively
-    $(basename "$0") -v 1.0.8            # Install version 1.0.8
-    QBTC_VERSION=1.0.8 $(basename "$0")  # Install version 1.0.8 via env var
+    $(basename "$0") -v 1.2.0            # Install version 1.2.0
+    QBTC_VERSION=1.2.0 $(basename "$0")  # Install version 1.2.0 via env var
 
 EOF
 }
@@ -490,6 +495,9 @@ init_qbtcd() {
     fi
 
     qbtcd config set client chain-id "$CHAIN_ID" --home "$QBTCD_HOME"
+    if [[ -z "$GENESIS_URL" ]]; then
+        GENESIS_URL="https://github.com/${GITHUB_REPO}/releases/download/v${VERSION}/genesis.json"
+    fi
     print_info "Downloading genesis.json..."
     local genesis_sha256="${QBTC_GENESIS_SHA256:-$(release_sha256 genesis.json)}"
     if ! download_verified "$GENESIS_URL" "$QBTCD_HOME/config/genesis.json" "$genesis_sha256" check_genesis_chain_id; then
@@ -504,6 +512,9 @@ init_qbtcd() {
     fi
     if [[ -n "$STATESYNC_RPCS" ]] && ask_yn "Use statesync to bootstrap from the network?" "y"; then
         setup_statesync
+    elif [[ -z "$GENESIS_BIN_URL" ]]; then
+        print_info "The genesis.bin snapshot for ${CHAIN_ID} is not yet published; skipping it."
+        print_info "To use a copy of your own, set QBTC_GENESIS_BIN_URL or place it at $QBTCD_HOME/config/genesis.bin."
     elif ask_yn "Download genesis.bin snapshot? (large file)" "n"; then
         print_info "Downloading genesis.bin (this may take a while)..."
         local genesis_bin_sha256="${QBTC_GENESIS_BIN_SHA256:-$(release_sha256 genesis.bin)}"
